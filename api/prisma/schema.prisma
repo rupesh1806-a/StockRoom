@@ -12,3 +12,94 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+model Company {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+  sites     Site[]
+  staff     Staff[]
+  items     Item[]
+}
+
+enum SiteType {
+  WAREHOUSE
+  STORE
+}
+
+enum Role {
+  ADMIN
+  WAREHOUSE_MANAGER
+  PHARMACIST
+  STORE_MANAGER
+  STORE_STAFF
+  VIEWER
+}
+
+model Site {
+  id        String     @id @default(uuid())
+  companyId String
+  company   Company    @relation(fields: [companyId], references: [id])
+  code      String
+  name      String
+  type      SiteType
+  locations Location[]
+  staff     Staff[]
+
+  @@unique([companyId, code])
+}
+
+model Location {
+  id     String @id @default(uuid())
+  siteId String
+  site   Site   @relation(fields: [siteId], references: [id])
+  code   String
+
+  @@unique([siteId, code])
+}
+
+model Staff {
+  id           String   @id @default(uuid())
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id])
+  siteId       String?
+  site         Site?    @relation(fields: [siteId], references: [id])
+  name         String
+  email        String
+  passwordHash String
+  role         Role
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  @@unique([companyId, email])
+}
+
+model Item {
+  id             String        @id @default(uuid())
+  companyId      String
+  company        Company       @relation(fields: [companyId], references: [id])
+  code           String
+  name           String
+  genericName    String?
+  manufacturer   String?
+  form           String?
+  strength       String?
+  hsn            String?
+  scheduleH      Boolean       @default(false)
+  isDiscontinued Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  variants       ItemVariant[]
+
+  @@unique([companyId, code])
+}
+
+model ItemVariant {
+  id           String  @id @default(uuid())
+  itemId       String
+  item         Item    @relation(fields: [itemId], references: [id])
+  packName     String
+  unitsPerPack Int
+  barcode      String?
+
+  @@unique([itemId, packName])
+}
