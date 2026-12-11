@@ -25,17 +25,25 @@ function LoginPage({ onLogin }: { onLogin: (token: string) => void }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} style={{ maxWidth: 320, margin: '80px auto' }}>
-      <h1>StockRoom</h1>
-      <p>Greenkettle Pharmacy Group</p>
-      <input placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)}
-        style={{ display: 'block', width: '100%', marginBottom: 8, padding: 8 }} />
-      <input placeholder="Password" type="password" value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        style={{ display: 'block', width: '100%', marginBottom: 8, padding: 8 }} />
-      {error && <p style={{ color: 'red' }}>{error}</p>}
-      <button type="submit" disabled={loading}>{loading ? 'Logging in…' : 'Login'}</button>
-    </form>
+    <div className="login-page">
+      <form className="login-card" onSubmit={handleSubmit}>
+        <div className="brand">
+          <div className="brand-logo">S</div>
+          <h1>StockRoom</h1>
+        </div>
+        <p className="subtitle">Greenkettle Pharmacy Group · Inventory</p>
+        {error && <div className="error">{error}</div>}
+        <label htmlFor="email">Email</label>
+        <input id="email" className="input" type="email" autoComplete="username"
+          placeholder="you@greenkettle.test" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <label htmlFor="password">Password</label>
+        <input id="password" className="input" type="password" autoComplete="current-password"
+          value={password} onChange={(e) => setPassword(e.target.value)} />
+        <button className="btn btn-full" type="submit" disabled={loading}>
+          {loading ? 'Logging in…' : 'Log in'}
+        </button>
+      </form>
+    </div>
   );
 }
 
@@ -60,38 +68,55 @@ function ItemsPage({ token, onLogout }: { token: string; onLogout: () => void })
   }, [search, token, onLogout]);
 
   return (
-    <div style={{ padding: 24 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-        <h2>Items</h2>
-        <button onClick={onLogout}>Logout</button>
-      </div>
-      <input placeholder="Search by name, generic name or barcode" value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        style={{ width: '100%', padding: 8, marginBottom: 12 }} />
-      {loading && <p>Loading…</p>}
-      {error && <p style={{ color: 'red' }}>{error}</p>}
-      {!loading && !error && items.length === 0 && <p>No items found</p>}
-      {items.length > 0 && (
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr><th align="left">Code</th><th align="left">Name</th><th align="left">Generic</th>
-              <th align="left">Strength</th><th align="left">Packs</th><th align="left">Schedule H</th></tr>
-          </thead>
-          <tbody>
-            {items.map((it) => (
-              <tr key={it.id}>
-                <td>{it.code}</td>
-                <td>{it.name}</td>
-                <td>{it.genericName ?? '-'}</td>
-                <td>{it.strength ?? '-'}</td>
-                <td>{it.variants.map((v) => v.packName).join(', ')}</td>
-                <td>{it.scheduleH ? <b style={{ color: 'red' }}>H</b> : ''}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
+    <>
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-logo">S</div>
+          <strong>StockRoom</strong>
+        </div>
+        <button className="btn btn-outline" onClick={onLogout}>Logout</button>
+      </header>
+
+      <main className="page">
+        <div className="card">
+          <div className="page-title">
+            <h2>Items</h2>
+            <span className="muted">{items.length} shown</span>
+          </div>
+          <input className="input" placeholder="Search by name, generic name or barcode"
+            value={search} onChange={(e) => setSearch(e.target.value)} />
+
+          {loading && <p className="muted">Loading…</p>}
+          {error && <div className="error">{error}</div>}
+          {!loading && !error && items.length === 0 && <p className="empty">No items found</p>}
+
+          {items.length > 0 && (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Code</th><th>Name</th><th>Generic</th>
+                    <th>Strength</th><th>Packs</th><th>Schedule</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((it) => (
+                    <tr key={it.id}>
+                      <td className="code">{it.code}</td>
+                      <td><strong>{it.name}</strong></td>
+                      <td>{it.genericName ?? '-'}</td>
+                      <td>{it.strength ?? '-'}</td>
+                      <td>{it.variants.map((v) => <span className="pack" key={v.id}>{v.packName}</span>)}</td>
+                      <td>{it.scheduleH && <span className="badge-h">Schedule H</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </main>
+    </>
   );
 }
 
