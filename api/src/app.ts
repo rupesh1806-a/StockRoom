@@ -1,0 +1,17 @@
+import express from 'express';
+import cors from 'cors';
+import { authRouter } from './auth.js';
+import { productsRouter } from './products.js';
+import { stockRouter } from './stock.js';
+
+export const app = express();
+app.use(cors());
+app.use(express.json());
+
+app.get('/api/v1/health', (_req, res) => {
+    res.json({ status: 'ok' });
+});
+
+app.use('/api/v1/auth', authRouter);
+app.use('/api/v1/products', productsRouter);
+app.use('/api/v1/stock', stockRouter);
