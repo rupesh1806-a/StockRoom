@@ -47,10 +47,20 @@ stockRouter.get('/', async (req, res) => {
     };
   });
 
+  // In transit = lines of DISPATCHED transfers (left the source, not yet received)
+  const transit = await prisma.transferLine.aggregate({
+    where: {
+      batch: { itemId: item.id },
+      transfer: { companyId: user.companyId, status: 'DISPATCHED' },
+    },
+    _sum: { quantity: true },
+  });
+
   res.json({
     productId: item.id,
     itemName: item.name,
     total: lines.reduce((sum, l) => sum + l.quantity, 0),
+    inTransit: transit._sum.quantity ?? 0,
     lines,
   });
 });

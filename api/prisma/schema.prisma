@@ -1,9 +1,6 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -22,6 +19,7 @@ model Company {
   items          Item[]
   stockMovements StockMovement[]
   purchaseOrders PurchaseOrder[]
+  transfers      Transfer[]
 }
 
 enum SiteType {
@@ -49,6 +47,8 @@ model Site {
   staff          Staff[]
   stockMovements StockMovement[]
   purchaseOrders PurchaseOrder[]
+  transfersOut   Transfer[]      @relation("TransferFrom")
+  transfersIn    Transfer[]      @relation("TransferTo")
 
   @@unique([companyId, code])
 }
@@ -121,12 +121,13 @@ enum MovementType {
 }
 
 model Batch {
-  id          String          @id @default(uuid())
-  itemId      String
-  item        Item            @relation(fields: [itemId], references: [id])
-  batchNumber String
-  expiry      DateTime
-  movements   StockMovement[]
+  id            String          @id @default(uuid())
+  itemId        String
+  item          Item            @relation(fields: [itemId], references: [id])
+  batchNumber   String
+  expiry        DateTime
+  movements     StockMovement[]
+  transferLines TransferLine[]
 
   @@unique([itemId, batchNumber])
 }
@@ -171,4 +172,34 @@ model PurchaseOrderLine {
   item        Item          @relation(fields: [itemId], references: [id])
   orderedQty  Int
   receivedQty Int           @default(0)
+}
+
+enum TransferStatus {
+  DRAFT
+  DISPATCHED
+  RECEIVED
+}
+
+model Transfer {
+  id           String         @id @default(uuid())
+  companyId    String
+  company      Company        @relation(fields: [companyId], references: [id])
+  fromSiteId   String
+  fromSite     Site           @relation("TransferFrom", fields: [fromSiteId], references: [id])
+  toSiteId     String
+  toSite       Site           @relation("TransferTo", fields: [toSiteId], references: [id])
+  status       TransferStatus @default(DRAFT)
+  createdAt    DateTime       @default(now())
+  dispatchedAt DateTime?
+  receivedAt   DateTime?
+  lines        TransferLine[]
+}
+
+model TransferLine {
+  id         String   @id @default(uuid())
+  transferId String
+  transfer   Transfer @relation(fields: [transferId], references: [id])
+  batchId    String
+  batch      Batch    @relation(fields: [batchId], references: [id])
+  quantity   Int
 }
