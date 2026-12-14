@@ -21,6 +21,7 @@ model Company {
   staff          Staff[]
   items          Item[]
   stockMovements StockMovement[]
+  purchaseOrders PurchaseOrder[]
 }
 
 enum SiteType {
@@ -47,6 +48,7 @@ model Site {
   locations      Location[]
   staff          Staff[]
   stockMovements StockMovement[]
+  purchaseOrders PurchaseOrder[]
 
   @@unique([companyId, code])
 }
@@ -78,21 +80,22 @@ model Staff {
 }
 
 model Item {
-  id             String        @id @default(uuid())
-  companyId      String
-  company        Company       @relation(fields: [companyId], references: [id])
-  code           String
-  name           String
-  genericName    String?
-  manufacturer   String?
-  form           String?
-  strength       String?
-  hsn            String?
-  scheduleH      Boolean       @default(false)
-  isDiscontinued Boolean       @default(false)
-  createdAt      DateTime      @default(now())
-  variants       ItemVariant[]
-  batches        Batch[]
+  id                 String              @id @default(uuid())
+  companyId          String
+  company            Company             @relation(fields: [companyId], references: [id])
+  code               String
+  name               String
+  genericName        String?
+  manufacturer       String?
+  form               String?
+  strength           String?
+  hsn                String?
+  scheduleH          Boolean             @default(false)
+  isDiscontinued     Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  variants           ItemVariant[]
+  batches            Batch[]
+  purchaseOrderLines PurchaseOrderLine[]
 
   @@unique([companyId, code])
 }
@@ -144,4 +147,28 @@ model StockMovement {
   createdAt DateTime     @default(now())
 
   @@index([companyId, batchId, siteId])
+}
+
+model PurchaseOrder {
+  id           String              @id @default(uuid())
+  companyId    String
+  company      Company             @relation(fields: [companyId], references: [id])
+  siteId       String
+  site         Site                @relation(fields: [siteId], references: [id])
+  poNumber     String
+  supplierName String
+  createdAt    DateTime            @default(now())
+  lines        PurchaseOrderLine[]
+
+  @@unique([companyId, poNumber])
+}
+
+model PurchaseOrderLine {
+  id          String        @id @default(uuid())
+  poId        String
+  po          PurchaseOrder @relation(fields: [poId], references: [id])
+  itemId      String
+  item        Item          @relation(fields: [itemId], references: [id])
+  orderedQty  Int
+  receivedQty Int           @default(0)
 }
