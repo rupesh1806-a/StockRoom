@@ -126,6 +126,8 @@ model Batch {
   item          Item            @relation(fields: [itemId], references: [id])
   batchNumber   String
   expiry        DateTime
+  supplierName  String?
+  costPerPack   Decimal?        @db.Decimal(10, 2)
   movements     StockMovement[]
   transferLines TransferLine[]
 

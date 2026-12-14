@@ -16,7 +16,13 @@ async function main() {
 
     // 2. Sites: 1 warehouse + 6 stores
     const sites: { code: string; name: string; type: SiteType }[] = [
-        { code: 'WH', name: 'Central Warehouse', type: SiteType.WAREHOUSE },
+        { code: 'WH', name: 'Central Warehouse (Satpur)', type: SiteType.WAREHOUSE },
+        { code: 'S01', name: 'Store S01', type: SiteType.STORE },
+        { code: 'S02', name: 'Store S02', type: SiteType.STORE },
+        { code: 'S03', name: 'Store S03', type: SiteType.STORE },
+        { code: 'S04', name: 'Store S04', type: SiteType.STORE },
+        { code: 'S05', name: 'Store S05', type: SiteType.STORE },
+        { code: 'S06', name: 'Store S06', type: SiteType.STORE },
     ];
     for (const s of sites) {
         await prisma.site.upsert({
