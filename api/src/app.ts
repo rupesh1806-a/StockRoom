@@ -5,6 +5,7 @@ import { productsRouter } from './products.js';
 import { stockRouter } from './stock.js';
 import { purchaseOrdersRouter, receiptsRouter } from './receipts.js';
 import { transfersRouter } from './transfers.js';
+import { inventoryRouter } from './inventory.js';
 
 export const app = express();
 app.use(cors());
@@ -20,3 +21,4 @@ app.use('/api/v1/stock', stockRouter);
 app.use('/api/v1/purchase-orders', purchaseOrdersRouter);
 app.use('/api/v1/receipts', receiptsRouter);
 app.use('/api/v1/transfers', transfersRouter);
+app.use('/api/v1/inventory', inventoryRouter);
