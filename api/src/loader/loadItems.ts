@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { prisma } from '../prisma.js';
 import {
   text, makeItemCode, parseSchedule, parsePack, parseExpiry,
-  parseQty, parseCost, normalizeSupplier,
+  parseCost, normalizeSupplier, openingBatchNumber, qtyToUnits,
 } from './clean.js';
 
 type RowStatus = 'LOADED' | 'CORRECTED' | 'SKIPPED';
@@ -26,6 +26,21 @@ export async function loadItems(
   const col: Record<string, number> = {};
   headerRow.eachCell((c, n) => { col[text(c.value)] = n; });
   const cell = (row: typeof headerRow, name: string) => row.getCell(col[name]).value;
+
+  // Sites: Excel column -> site id (QTY_S01 -> site S01, QTY_WH -> site WH)
+  const sites = await prisma.site.findMany({ where: { companyId } });
+  const siteIdFor: Record<string, string> = {};
+  for (const c of QTY_COLUMNS) {
+    const code = c.replace('QTY_', '');
+    const site = sites.find((s) => s.code === code);
+    if (!site) throw new Error(`Site ${code} missing: run the seed first`);
+    siteIdFor[c] = site.id;
+  }
+
+  // Opening stock is recorded as done by the company's admin
+  const admin = await prisma.staff.findFirst({ where: { companyId, role: 'ADMIN' } });
+  if (!admin) throw new Error('No admin user: run the seed first');
+  const today = new Date();
 
   const report: ReportRow[] = [];
   const barcodeOwner = new Map<string, string>(); // barcode -> first item code that used it
@@ -52,8 +67,12 @@ export async function loadItems(
     const cost = parseCost(cell(row, 'COST'));
     const supp = normalizeSupplier(cell(row, 'SUPP'));
     for (const n of [sch.note, pack.note, exp.note, cost.note, supp.note]) if (n) notes.push(n);
+
+    // Stock per site, in the smallest unit (tablets)
+    const unitsAt: Record<string, number> = {};
     for (const c of QTY_COLUMNS) {
-      const q = parseQty(cell(row, c), c);
+      const q = qtyToUnits(cell(row, c), pack.unitsPerPack, c);
+      unitsAt[c] = q.units;
       if (q.note) notes.push(q.note);
     }
 
@@ -90,6 +109,51 @@ export async function loadItems(
       create: { itemId: item.id, packName: pack.packName, unitsPerPack: pack.unitsPerPack, barcode },
     });
 
+    // Opening stock: one batch (from the expiry) + one OPENING movement per site
+    const hasStock = QTY_COLUMNS.some((c) => unitsAt[c] > 0);
+    if (hasStock) {
+      if (!exp.expiry) {
+        notes.push('stock not loaded: expiry missing');
+      } else if (exp.expiry < today) {
+        notes.push('stock not loaded: already expired (client to confirm, open point 3)');
+      } else {
+        const batchNumber = openingBatchNumber(exp.expiry);
+        const batch = await prisma.batch.upsert({
+          where: { itemId_batchNumber: { itemId: item.id, batchNumber } },
+          update: {},
+          create: {
+            itemId: item.id,
+            batchNumber,
+            expiry: exp.expiry,
+            supplierName: supp.supplier || null,
+            costPerPack: cost.cost,
+          },
+        });
+
+        for (const c of QTY_COLUMNS) {
+          if (unitsAt[c] <= 0) continue;
+          // Loading the same file row again finds this movement and skips it (no double stock)
+          const reason = `Opening stock, file row ${r}`;
+          const already = await prisma.stockMovement.findFirst({
+            where: { batchId: batch.id, siteId: siteIdFor[c], type: 'OPENING', reason },
+          });
+          if (!already) {
+            await prisma.stockMovement.create({
+              data: {
+                companyId,
+                siteId: siteIdFor[c],
+                batchId: batch.id,
+                type: 'OPENING',
+                quantity: unitsAt[c],
+                actorId: admin.id,
+                reason,
+              },
+            });
+          }
+        }
+      }
+    }
+
     report.push({ row: r, status: notes.length ? 'CORRECTED' : 'LOADED', itemCode, itemName, notes });
     if (onProgress && r % 200 === 0) await onProgress(Math.round(((r - 1) / total) * 100));
   }
@@ -110,6 +174,10 @@ export async function loadItems(
     skipped: report.filter((x) => x.status === 'SKIPPED').length,
     itemsInDb: await prisma.item.count({ where: { companyId } }),
     variantsInDb: await prisma.itemVariant.count({ where: { item: { companyId } } }),
+    batchesInDb: await prisma.batch.count({ where: { item: { companyId } } }),
+    openingUnits:
+      (await prisma.stockMovement.aggregate({ where: { companyId, type: 'OPENING' }, _sum: { quantity: true } }))
+        ._sum.quantity ?? 0,
     report: REPORT_PATH,
   };
 }

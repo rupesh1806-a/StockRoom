@@ -105,3 +105,22 @@ export function normalizeSupplier(raw: unknown): { supplier: string; note?: stri
     if (key.startsWith('OM')) return { supplier: 'Om Distributors' };
     return { supplier: original, note: `supplier '${original}' not recognised` };
 }
+
+// The file has no batch number for opening stock, so we make one from the expiry date
+// 30-09-2028 -> "OPEN-2028-09-30"
+export function openingBatchNumber(expiry: Date): string {
+    return `OPEN-${expiry.toISOString().slice(0, 10)}`;
+}
+
+// QTY columns are in packs (e.g. 18.5 strips). BRD rule 1: keep the smallest unit.
+// 18.5 strips of 10 -> 185 tablets. Negative or not a number -> 0.
+export function qtyToUnits(raw: unknown, unitsPerPack: number, column: string): { units: number; note?: string } {
+    const v = text(raw);
+    if (v === '') return { units: 0 };
+    const n = Number(v);
+    if (Number.isNaN(n)) return { units: 0, note: `${column} '${v}' is not a number, set to 0` };
+    if (n < 0) return { units: 0, note: `${column} negative (${n}) set to 0` };
+    const units = Math.round(n * unitsPerPack);
+    if (!Number.isInteger(n)) return { units, note: `${column} ${n} packs = ${units} units` };
+    return { units };
+}
