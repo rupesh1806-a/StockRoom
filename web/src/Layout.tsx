@@ -6,6 +6,8 @@ type Props = {
   siteId: string;
   onSiteChange: (siteId: string) => void;
   onLogout: () => void;
+  live: boolean;
+  notice: string;
   children: ReactNode;
 };
 
@@ -19,7 +21,7 @@ const MENU = [
   { label: 'Near expiry', ready: false },
 ];
 
-export default function Layout({ sites, siteId, onSiteChange, onLogout, children }: Props) {
+export default function Layout({ sites, siteId, onSiteChange, onLogout, live, notice, children }: Props) {
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -48,6 +50,8 @@ export default function Layout({ sites, siteId, onSiteChange, onLogout, children
         <header className="top">
           <span className="muted">Greenkettle Pharmacy Group</span>
           <div className="top-right">
+            {notice && <span className="muted">{notice}</span>}
+            <span className={live ? 'live-chip on' : 'live-chip'}>{live ? 'Live' : 'Offline'}</span>
             <select
               className="select"
               aria-label="Site"
