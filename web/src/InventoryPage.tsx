@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getInventory, type InventoryQuery, type InventoryResult } from './api';
+import BatchesPanel from './BatchesPanel';
 
 type Props = { token: string; siteId: string; onLogout: () => void };
 type Filter = InventoryQuery['filter'];
@@ -24,6 +25,7 @@ export default function InventoryPage({ token, siteId, onLogout }: Props) {
   const [data, setData] = useState<InventoryResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [openItem, setOpenItem] = useState<{ id: string; name: string } | null>(null); // which medicine's batches are open
 
   // Wait 300 ms after the last key press, then search (so we don't call the API on every letter)
   useEffect(() => {
@@ -121,6 +123,7 @@ export default function InventoryPage({ token, siteId, onLogout }: Props) {
                   <th>In transit</th>
                   <th>Nearest expiry</th>
                   <th>Schedule</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody style={{ opacity: loading ? 0.5 : 1 }}>
@@ -139,6 +142,11 @@ export default function InventoryPage({ token, siteId, onLogout }: Props) {
                     <td>{r.inTransit > 0 ? r.inTransit.toLocaleString('en-IN') : '-'}</td>
                     <td className={r.expiringSoon ? 'exp-soon' : undefined}>{formatDate(r.nearestExpiry)}</td>
                     <td>{r.scheduleH && <span className="badge-h">Sch H</span>}</td>
+                    <td>
+                      <button className="link-btn" onClick={() => setOpenItem({ id: r.id, name: r.name })}>
+                        View batches
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -160,6 +168,10 @@ export default function InventoryPage({ token, siteId, onLogout }: Props) {
           </div>
         )}
       </div>
+
+      {openItem && (
+        <BatchesPanel token={token} item={openItem} onClose={() => setOpenItem(null)} onLogout={onLogout} />
+      )}
     </>
   );
 }
