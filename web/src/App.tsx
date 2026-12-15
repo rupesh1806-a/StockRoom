@@ -1,11 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { login, searchItems, type Item } from './api';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { getSites, login, type Site } from './api';
+import Layout from './Layout';
+import InventoryPage from './InventoryPage';
 
 function LoginPage({ onLogin }: { onLogin: (token: string) => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -37,8 +40,19 @@ function LoginPage({ onLogin }: { onLogin: (token: string) => void }) {
         <input id="email" className="input" type="email" autoComplete="username"
           placeholder="you@greenkettle.test" value={email} onChange={(e) => setEmail(e.target.value)} />
         <label htmlFor="password">Password</label>
-        <input id="password" className="input" type="password" autoComplete="current-password"
-          value={password} onChange={(e) => setPassword(e.target.value)} />
+        <div className="password-wrap">
+          <input id="password" className="input" type={showPassword ? 'text' : 'password'}
+            autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <button type="button" className="eye-btn" onClick={() => setShowPassword(!showPassword)}
+            aria-label={showPassword ? 'Hide password' : 'Show password'}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+              <circle cx="12" cy="12" r="3" />
+              {showPassword && <line x1="3" y1="3" x2="21" y2="21" />}
+            </svg>
+          </button>
+        </div>
         <button className="btn btn-full" type="submit" disabled={loading}>
           {loading ? 'Logging in…' : 'Log in'}
         </button>
@@ -47,76 +61,24 @@ function LoginPage({ onLogin }: { onLogin: (token: string) => void }) {
   );
 }
 
-function ItemsPage({ token, onLogout }: { token: string; onLogout: () => void }) {
-  const [search, setSearch] = useState('');
-  const [items, setItems] = useState<Item[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+function MainApp({ token, onLogout }: { token: string; onLogout: () => void }) {
+  const [sites, setSites] = useState<Site[]>([]);
+  const [siteId, setSiteId] = useState(''); // '' = all sites
 
+  // Load the site list once, for the Site picker
   useEffect(() => {
-    setLoading(true);
-    const timer = setTimeout(() => {
-      searchItems(token, search)
-        .then((data) => { setItems(data); setError(''); })
-        .catch((err: Error) => {
-          if (err.message === 'LOGIN_EXPIRED') onLogout();
-          else setError(err.message);
-        })
-        .finally(() => setLoading(false));
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search, token, onLogout]);
+    getSites(token)
+      .then(setSites)
+      .catch((err: Error) => {
+        if (err.message === 'LOGIN_EXPIRED') onLogout();
+      });
+  }, [token, onLogout]);
 
   return (
-    <>
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-logo">S</div>
-          <strong>StockRoom</strong>
-        </div>
-        <button className="btn btn-outline" onClick={onLogout}>Logout</button>
-      </header>
-
-      <main className="page">
-        <div className="card">
-          <div className="page-title">
-            <h2>Items</h2>
-            <span className="muted">{items.length} shown</span>
-          </div>
-          <input className="input" placeholder="Search by name, generic name or barcode"
-            value={search} onChange={(e) => setSearch(e.target.value)} />
-
-          {loading && <p className="muted">Loading…</p>}
-          {error && <div className="error">{error}</div>}
-          {!loading && !error && items.length === 0 && <p className="empty">No items found</p>}
-
-          {items.length > 0 && (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Code</th><th>Name</th><th>Generic</th>
-                    <th>Strength</th><th>Packs</th><th>Schedule</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((it) => (
-                    <tr key={it.id}>
-                      <td className="code">{it.code}</td>
-                      <td><strong>{it.name}</strong></td>
-                      <td>{it.genericName ?? '-'}</td>
-                      <td>{it.strength ?? '-'}</td>
-                      <td>{it.variants.map((v) => <span className="pack" key={v.id}>{v.packName}</span>)}</td>
-                      <td>{it.scheduleH && <span className="badge-h">Schedule H</span>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </main>
-    </>
+    <Layout sites={sites} siteId={siteId} onSiteChange={setSiteId} onLogout={onLogout}>
+      {/* key={siteId}: a new site starts the page fresh from page 1 */}
+      <InventoryPage key={siteId} token={token} siteId={siteId} onLogout={onLogout} />
+    </Layout>
   );
 }
 
@@ -127,10 +89,12 @@ export default function App() {
     localStorage.setItem('token', t);
     setToken(t);
   }
-  function handleLogout() {
+  // useCallback keeps the same function between renders, so pages don't reload by mistake
+  const handleLogout = useCallback(() => {
     localStorage.removeItem('token');
     setToken(null);
-  }
+  }, []);
 
-  return token ? <ItemsPage token={token} onLogout={handleLogout} /> : <LoginPage onLogin={handleLogin} />;
+  if (!token) return <LoginPage onLogin={handleLogin} />;
+  return <MainApp token={token} onLogout={handleLogout} />;
 }

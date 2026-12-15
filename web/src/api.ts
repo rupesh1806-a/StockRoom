@@ -31,3 +31,62 @@ export async function searchItems(token: string, search: string): Promise<Item[]
   if (!res.ok) throw new Error('Could not load items');
   return res.json();
 }
+
+// ---------- Inventory screen ----------
+export type InventoryRow = {
+  id: string;
+  code: string;
+  name: string;
+  genericName: string | null;
+  packs: string[];
+  scheduleH: boolean;
+  stock: number;
+  inTransit: number;
+  nearestExpiry: string | null;
+  expiringSoon: boolean;
+};
+
+export type InventoryResult = {
+  summary: { medicines: number; outOfStock: number; expiringSoon: number; inTransit: number };
+  total: number;
+  page: number;
+  pageSize: number;
+  rows: InventoryRow[];
+};
+
+export type Site = { id: string; code: string; name: string; type: string };
+
+export type StockLine = { site: string; batchNumber: string; expiry: string; quantity: number };
+export type StockResult = { itemName: string; total: number; inTransit: number; lines: StockLine[] };
+
+export type InventoryQuery = {
+  search: string;
+  siteId: string;
+  filter: 'all' | 'out' | 'expiring';
+  page: number;
+};
+
+// One helper for every GET call: adds the token, handles 401 and errors
+async function getJson<T>(token: string, path: string): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (res.status === 401) throw new Error('LOGIN_EXPIRED');
+  if (!res.ok) throw new Error('Could not load data');
+  return res.json();
+}
+
+export function getInventory(token: string, q: InventoryQuery): Promise<InventoryResult> {
+  const params = new URLSearchParams({ filter: q.filter, page: String(q.page), pageSize: '25' });
+  if (q.search) params.set('search', q.search);
+  if (q.siteId) params.set('siteId', q.siteId);
+  return getJson(token, `/api/v1/inventory?${params}`);
+}
+
+export function getSites(token: string): Promise<Site[]> {
+  return getJson(token, '/api/v1/inventory/sites');
+}
+
+export function getStock(token: string, productId: string): Promise<StockResult> {
+  return getJson(token, `/api/v1/stock?productId=${encodeURIComponent(productId)}`);
+}
