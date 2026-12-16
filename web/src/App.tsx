@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { getSites, login, type Site } from './api';
 import Layout from './Layout';
 import InventoryPage from './InventoryPage';
+import { connectLive } from './live';
 
 function LoginPage({ onLogin }: { onLogin: (token: string) => void }) {
   const [email, setEmail] = useState('');
@@ -64,6 +65,9 @@ function LoginPage({ onLogin }: { onLogin: (token: string) => void }) {
 function MainApp({ token, onLogout }: { token: string; onLogout: () => void }) {
   const [sites, setSites] = useState<Site[]>([]);
   const [siteId, setSiteId] = useState(''); // '' = all sites
+  const [live, setLive] = useState(false); // is the live connection open?
+  const [notice, setNotice] = useState(''); // last message from the server
+  const [stockVersion, setStockVersion] = useState(0); // goes up by 1 each time stock changes
 
   // Load the site list once, for the Site picker
   useEffect(() => {
@@ -74,10 +78,23 @@ function MainApp({ token, onLogout }: { token: string; onLogout: () => void }) {
       });
   }, [token, onLogout]);
 
+  // Live updates: connect once after login, disconnect on logout
+  useEffect(() => {
+    const socket = connectLive(token);
+    socket.on('connect', () => setLive(true));
+    socket.on('disconnect', () => setLive(false));
+    socket.on('test', (msg: { message: string }) => setNotice(msg.message));
+    socket.on('stock:changed', () => {
+      setStockVersion((v) => v + 1); // the inventory page reloads when this number changes
+      setNotice('Stock updated just now');
+    });
+    return () => { socket.disconnect(); };
+  }, [token]);
+
   return (
-    <Layout sites={sites} siteId={siteId} onSiteChange={setSiteId} onLogout={onLogout}>
+    <Layout sites={sites} siteId={siteId} onSiteChange={setSiteId} onLogout={onLogout} live={live} notice={notice}>
       {/* key={siteId}: a new site starts the page fresh from page 1 */}
-      <InventoryPage key={siteId} token={token} siteId={siteId} onLogout={onLogout} />
+      <InventoryPage key={siteId} token={token} siteId={siteId} stockVersion={stockVersion} onLogout={onLogout} />
     </Layout>
   );
 }

@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { prisma } from './prisma.js';
 
-const JWT_SECRET = process.env.JWT_SECRET ?? 'dev-secret-change-me';
+export const JWT_SECRET = process.env.JWT_SECRET ?? 'dev-secret-change-me';
 
 export type AuthUser = { staffId: string; companyId: string; role: string };
 

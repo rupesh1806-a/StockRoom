@@ -641,3 +641,30 @@ tbody tr:hover td {
   position: static;
   font-size: 16px;
 }
+
+
+/* ---------- Live chip (Socket.io status) ---------- */
+.live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #efede8;
+  color: var(--muted);
+}
+
+.live-chip::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.live-chip.on {
+  background: #e8f3ec;
+  color: #1d6b3a;
+}

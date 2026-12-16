@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { getInventory, type InventoryQuery, type InventoryResult } from './api';
 import BatchesPanel from './BatchesPanel';
 
-type Props = { token: string; siteId: string; onLogout: () => void };
+type Props = { token: string; siteId: string; stockVersion: number; onLogout: () => void };
 type Filter = InventoryQuery['filter'];
 
 const TABS: { value: Filter; label: string }[] = [
@@ -17,7 +17,7 @@ function formatDate(iso: string | null) {
   return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-export default function InventoryPage({ token, siteId, onLogout }: Props) {
+export default function InventoryPage({ token, siteId, stockVersion, onLogout }: Props) {
   const [searchText, setSearchText] = useState(''); // what the user is typing
   const [search, setSearch] = useState(''); // what we send (after a short pause)
   const [filter, setFilter] = useState<Filter>('all');
@@ -52,7 +52,7 @@ export default function InventoryPage({ token, siteId, onLogout }: Props) {
         if (!ignore) setLoading(false);
       });
     return () => { ignore = true; };
-  }, [token, search, siteId, filter, page, onLogout]);
+  }, [token, search, siteId, filter, page, stockVersion, onLogout]);
 
   const s = data?.summary;
   const first = data && data.total > 0 ? (data.page - 1) * data.pageSize + 1 : 0;
