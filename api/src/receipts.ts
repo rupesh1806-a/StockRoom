@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
 import { requireAuth, type AuthUser } from './auth.js';
+import { emitToCompany } from './realtime.js';
 
 // ---------- Purchase orders ----------
 export const purchaseOrdersRouter = Router();
@@ -166,6 +167,9 @@ receiptsRouter.post('/', async (req, res) => {
 
       return tx.purchaseOrderLine.findUniqueOrThrow({ where: { id: line.id } });
     });
+
+        // Tell every open screen of this company that stock changed
+    emitToCompany(user.companyId, 'stock:changed', { type: 'RECEIPT', itemId: line.itemId });
 
     res.status(201).json({
       poLineId: updated.id,

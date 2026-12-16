@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
 import { requireAuth, type AuthUser } from './auth.js';
+import { emitToCompany } from './realtime.js';
 
 export const transfersRouter = Router();
 transfersRouter.use(requireAuth);
@@ -151,6 +152,9 @@ transfersRouter.post('/:id/dispatch', async (req, res) => {
     throw e;
   }
 
+  // Tell every open screen of this company that stock changed
+  emitToCompany(user.companyId, 'stock:changed', { type: 'TRANSFER_OUT', transferId: transfer.id });
+
   res.json(toView((await findTransfer(transfer.id, user.companyId))!));
 });
 
@@ -189,6 +193,9 @@ transfersRouter.post('/:id/receive', async (req, res) => {
     if (e instanceof StepError) return sendStepError(res, transfer.id, 'receive');
     throw e;
   }
+
+  // Tell every open screen of this company that stock changed
+  emitToCompany(user.companyId, 'stock:changed', { type: 'TRANSFER_IN', transferId: transfer.id });
 
   res.json(toView((await findTransfer(transfer.id, user.companyId))!));
 });
