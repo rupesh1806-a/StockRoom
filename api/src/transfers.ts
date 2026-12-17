@@ -4,21 +4,24 @@ import { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
 import { requireAuth, type AuthUser } from './auth.js';
 import { emitToCompany } from './realtime.js';
+import { pickFefo, isExpired, ShortfallError } from './fefo.js';
 
 export const transfersRouter = Router();
 transfersRouter.use(requireAuth);
 
+// Each line gives EITHER a batchId (pick this batch) OR an itemId (system picks batches by FEFO)
+const lineSchema = z
+  .object({
+    batchId: z.string().min(1).optional(),
+    itemId: z.string().min(1).optional(),
+    quantity: z.number().int().positive(),
+  })
+  .refine((l) => Boolean(l.batchId) !== Boolean(l.itemId));
+
 const createSchema = z.object({
   fromSiteId: z.string().min(1),
   toSiteId: z.string().min(1),
-  lines: z
-    .array(
-      z.object({
-        batchId: z.string().min(1),
-        quantity: z.number().int().positive(),
-      }),
-    )
-    .min(1),
+  lines: z.array(lineSchema).min(1),
 });
 
 type TransferWithLines = Prisma.TransferGetPayload<{ include: { lines: true } }>;
@@ -41,6 +44,7 @@ function toView(t: TransferWithLines) {
 // Thrown inside a transaction to cancel it
 class StepError extends Error {}
 class StockError extends Error {}
+class ExpiredError extends Error {}
 
 // Send 409 with the transfer's real status
 async function sendStepError(res: Response, id: string, action: string) {
@@ -57,7 +61,7 @@ transfersRouter.post('/', async (req, res) => {
   const user = res.locals.user as AuthUser;
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'fromSiteId, toSiteId and lines are required' });
+    res.status(400).json({ error: 'fromSiteId, toSiteId and lines (each with batchId or itemId) are required' });
     return;
   }
   const { fromSiteId, toSiteId, lines } = parsed.data;
@@ -66,21 +70,59 @@ transfersRouter.post('/', async (req, res) => {
     return;
   }
 
-  // Both sites and all batches must belong to the user's company
+  // Both sites must belong to the user's company
   const siteCount = await prisma.site.count({
     where: { id: { in: [fromSiteId, toSiteId] }, companyId: user.companyId },
   });
-  const batchIds = [...new Set(lines.map((l) => l.batchId))];
-  const batchCount = await prisma.batch.count({
-    where: { id: { in: batchIds }, item: { companyId: user.companyId } },
-  });
-  if (siteCount !== 2 || batchCount !== batchIds.length) {
-    res.status(404).json({ error: 'Site or batch not found' });
+  if (siteCount !== 2) {
+    res.status(404).json({ error: 'Site not found' });
     return;
   }
 
+  // Turn every line into batch lines
+  const batchLines: { batchId: string; quantity: number }[] = [];
+  for (const line of lines) {
+    if (line.batchId) {
+      // A batch was chosen by hand: it must be ours and not expired
+      const batch = await prisma.batch.findFirst({
+        where: { id: line.batchId, item: { companyId: user.companyId } },
+      });
+      if (!batch) {
+        res.status(404).json({ error: 'Batch not found' });
+        return;
+      }
+      if (isExpired(batch.expiry)) {
+        res.status(409).json({ error: `Batch ${batch.batchNumber} is expired and cannot be transferred` });
+        return;
+      }
+      batchLines.push({ batchId: batch.id, quantity: line.quantity });
+    } else {
+      // Only the item was given: the system picks batches, earliest expiry first
+      const item = await prisma.item.findFirst({
+        where: { id: line.itemId, companyId: user.companyId },
+      });
+      if (!item) {
+        res.status(404).json({ error: 'Item not found' });
+        return;
+      }
+      try {
+        batchLines.push(...(await pickFefo(user.companyId, fromSiteId, item.id, line.quantity)));
+      } catch (e) {
+        if (e instanceof ShortfallError) {
+          res.status(409).json({
+            error: `Not enough usable stock of ${item.name} at the source site`,
+            requested: line.quantity,
+            available: e.available,
+          });
+          return;
+        }
+        throw e;
+      }
+    }
+  }
+
   const transfer = await prisma.transfer.create({
-    data: { companyId: user.companyId, fromSiteId, toSiteId, lines: { create: lines } },
+    data: { companyId: user.companyId, fromSiteId, toSiteId, lines: { create: batchLines } },
     include: { lines: true },
   });
   res.status(201).json(toView(transfer));
@@ -115,6 +157,12 @@ transfersRouter.post('/:id/dispatch', async (req, res) => {
       });
       if (changed.count === 0) throw new StepError();
 
+      // An expired batch can never leave (it may have expired since the draft was made)
+      const lineBatches = await tx.batch.findMany({
+        where: { id: { in: transfer.lines.map((l) => l.batchId) } },
+      });
+      if (lineBatches.some((b) => isExpired(b.expiry))) throw new ExpiredError();
+
       // How much of each batch we need (a batch can be on more than one line)
       const needed = new Map<string, number>();
       for (const l of transfer.lines) {
@@ -145,6 +193,10 @@ transfersRouter.post('/:id/dispatch', async (req, res) => {
     });
   } catch (e) {
     if (e instanceof StepError) return sendStepError(res, transfer.id, 'dispatch');
+    if (e instanceof ExpiredError) {
+      res.status(409).json({ error: 'Cannot dispatch: a batch on this transfer is expired' });
+      return;
+    }
     if (e instanceof StockError) {
       res.status(409).json({ error: 'Not enough stock at the source site' });
       return;
