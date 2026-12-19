@@ -128,6 +128,30 @@ transfersRouter.post('/', async (req, res) => {
   res.status(201).json(toView(transfer));
 });
 
+// GET /api/v1/transfers  → newest first, for the Transfers screen
+transfersRouter.get('/', async (_req, res) => {
+  const user = res.locals.user as AuthUser;
+  const transfers = await prisma.transfer.findMany({
+    where: { companyId: user.companyId },
+    include: { lines: true },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+  });
+  // Medicine name of every batch on these transfers
+  const batches = await prisma.batch.findMany({
+    where: { id: { in: transfers.flatMap((t) => t.lines.map((l) => l.batchId)) } },
+    select: { id: true, batchNumber: true, item: { select: { name: true } } },
+  });
+  const nameOf = new Map(batches.map((b) => [b.id, `${b.item.name} (${b.batchNumber})`]));
+  res.json(
+    transfers.map((t) => ({
+      ...toView(t),
+      createdAt: t.createdAt,
+      lines: t.lines.map((l) => ({ id: l.id, batchId: l.batchId, quantity: l.quantity, name: nameOf.get(l.batchId) })),
+    })),
+  );
+});
+
 // GET /api/v1/transfers/:id
 transfersRouter.get('/:id', async (req, res) => {
   const user = res.locals.user as AuthUser;

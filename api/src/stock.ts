@@ -40,6 +40,8 @@ stockRouter.get('/', async (req, res) => {
     const b = batches.find((x) => x.id === g.batchId);
     const s = sites.find((x) => x.id === g.siteId);
     return {
+      siteId: g.siteId,
+      batchId: g.batchId,
       site: s?.code,
       batchNumber: b?.batchNumber,
       expiry: b?.expiry,

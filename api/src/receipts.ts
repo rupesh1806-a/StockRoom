@@ -23,7 +23,9 @@ const createPoSchema = z.object({
     .min(1),
 });
 
-type PoWithLines = Prisma.PurchaseOrderGetPayload<{ include: { lines: true } }>;
+// Each line also brings its medicine's name, for the screen
+const withLines = { lines: { include: { item: { select: { name: true } } } } } as const;
+type PoWithLines = Prisma.PurchaseOrderGetPayload<{ include: typeof withLines }>;
 
 // Shape we send back: every line shows how much is still open
 function toView(po: PoWithLines) {
@@ -35,6 +37,7 @@ function toView(po: PoWithLines) {
     lines: po.lines.map((l) => ({
       id: l.id,
       itemId: l.itemId,
+      itemName: l.item.name,
       orderedQty: l.orderedQty,
       receivedQty: l.receivedQty,
       openQty: l.orderedQty - l.receivedQty,
@@ -76,7 +79,7 @@ purchaseOrdersRouter.post('/', async (req, res) => {
         supplierName,
         lines: { create: lines },
       },
-      include: { lines: true },
+      include: withLines,
     });
     res.status(201).json(toView(po));
   } catch (e) {
@@ -88,12 +91,24 @@ purchaseOrdersRouter.post('/', async (req, res) => {
   }
 });
 
+// GET /api/v1/purchase-orders  → newest first, for the Receiving screen
+purchaseOrdersRouter.get('/', async (_req, res) => {
+  const user = res.locals.user as AuthUser;
+  const pos = await prisma.purchaseOrder.findMany({
+    where: { companyId: user.companyId },
+    include: withLines,
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+  });
+  res.json(pos.map(toView));
+});
+
 // GET /api/v1/purchase-orders/:id
 purchaseOrdersRouter.get('/:id', async (req, res) => {
   const user = res.locals.user as AuthUser;
   const po = await prisma.purchaseOrder.findFirst({
     where: { id: req.params.id, companyId: user.companyId },
-    include: { lines: true },
+    include: withLines,
   });
   if (!po) {
     res.status(404).json({ error: 'Purchase order not found' });

@@ -58,7 +58,7 @@ export type InventoryResult = {
 
 export type Site = { id: string; code: string; name: string; type: string };
 
-export type StockLine = { site: string; batchNumber: string; expiry: string; quantity: number };
+export type StockLine = { siteId: string; batchId: string; site: string; batchNumber: string; expiry: string; quantity: number };
 export type StockResult = { itemName: string; total: number; inTransit: number; lines: StockLine[] };
 
 export type InventoryQuery = {
@@ -103,4 +103,76 @@ export async function setMinStock(token: string, itemId: string, minStock: numbe
   if (res.status === 401) throw new Error('LOGIN_EXPIRED');
   if (res.status === 403) throw new Error('You are not allowed to change the minimum stock');
   if (!res.ok) throw new Error('Could not save the minimum stock');
+}
+// One helper for every POST call: sends JSON, handles 401 and shows the API's own error message
+async function postJson<T>(token: string, path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) throw new Error('LOGIN_EXPIRED');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? 'Something went wrong');
+  return data as T;
+}
+
+// ---------- Near expiry ----------
+export type NearExpiryRow = {
+  site: string; itemName: string; itemCode: string; batchNumber: string;
+  expiry: string; expired: boolean; supplierName: string | null; quantity: number;
+};
+export function getNearExpiry(token: string, siteId: string): Promise<{ days: number; total: number; rows: NearExpiryRow[] }> {
+  return getJson(token, `/api/v1/inventory/near-expiry${siteId ? `?siteId=${siteId}` : ''}`);
+}
+
+// ---------- Transfers ----------
+export type Transfer = {
+  id: string; fromSiteId: string; toSiteId: string; status: 'DRAFT' | 'DISPATCHED' | 'RECEIVED';
+  createdAt: string; inTransit: number;
+  lines: { id: string; batchId: string; quantity: number; name?: string }[];
+};
+export function getTransfers(token: string): Promise<Transfer[]> {
+  return getJson(token, '/api/v1/transfers');
+}
+export function createTransfer(token: string, fromSiteId: string, toSiteId: string, itemId: string, quantity: number) {
+  return postJson<Transfer>(token, '/api/v1/transfers', { fromSiteId, toSiteId, lines: [{ itemId, quantity }] });
+}
+export function transferStep(token: string, id: string, step: 'dispatch' | 'receive') {
+  return postJson<Transfer>(token, `/api/v1/transfers/${id}/${step}`, {});
+}
+
+// ---------- Receiving ----------
+export type PurchaseOrder = {
+  id: string; poNumber: string; supplierName: string; siteId: string;
+  lines: { id: string; itemId: string; itemName: string; orderedQty: number; receivedQty: number; openQty: number }[];
+};
+export function getPurchaseOrders(token: string): Promise<PurchaseOrder[]> {
+  return getJson(token, '/api/v1/purchase-orders');
+}
+export function createPurchaseOrder(
+  token: string, poNumber: string, siteId: string, supplierName: string, itemId: string, orderedQty: number,
+) {
+  return postJson<PurchaseOrder>(token, '/api/v1/purchase-orders', {
+    poNumber, siteId, supplierName, lines: [{ itemId, orderedQty }],
+  });
+}
+export function receiveStock(token: string, poLineId: string, quantity: number, batchNumber: string, expiry: string) {
+  return postJson(token, '/api/v1/receipts', { poLineId, quantity, batchNumber, expiry });
+}
+
+// ---------- Counts ----------
+export type Count = {
+  id: string; siteId: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; reason: string | null;
+  createdAt: string; needsSeniorApproval: boolean;
+  lines: { id: string; itemName: string; batchNumber: string; countedQty: number; expectedQty?: number; difference?: number }[];
+};
+export function getCounts(token: string): Promise<Count[]> {
+  return getJson(token, '/api/v1/counts');
+}
+export function createCount(token: string, siteId: string, lines: { batchId: string; countedQty: number }[]) {
+  return postJson<Count>(token, '/api/v1/counts', { siteId, lines });
+}
+export function decideCount(token: string, id: string, action: 'approve' | 'reject', reason: string) {
+  return postJson<Count>(token, `/api/v1/counts/${id}/${action}`, { reason });
 }

@@ -20,6 +20,7 @@ model Company {
   stockMovements StockMovement[]
   purchaseOrders PurchaseOrder[]
   transfers      Transfer[]
+  stockCounts    StockCount[]
 }
 
 enum SiteType {
@@ -49,6 +50,7 @@ model Site {
   purchaseOrders PurchaseOrder[]
   transfersOut   Transfer[]      @relation("TransferFrom")
   transfersIn    Transfer[]      @relation("TransferTo")
+  stockCounts    StockCount[]
 
   @@unique([companyId, code])
 }
@@ -75,6 +77,8 @@ model Staff {
   isActive       Boolean         @default(true)
   createdAt      DateTime        @default(now())
   stockMovements StockMovement[]
+  countsDone     StockCount[]    @relation("CountedBy")
+  countsDecided  StockCount[]    @relation("DecidedBy")
 
   @@unique([companyId, email])
 }
@@ -92,7 +96,7 @@ model Item {
   hsn                String?
   scheduleH          Boolean             @default(false)
   isDiscontinued     Boolean             @default(false)
-    // Minimum stock the user wants to keep (null = not set). Below it = low stock.
+  // Minimum stock the user wants to keep (null = not set). Below it = low stock.
   minStock           Int?
   createdAt          DateTime            @default(now())
   variants           ItemVariant[]
@@ -113,6 +117,12 @@ model ItemVariant {
   @@unique([itemId, packName])
 }
 
+enum CountStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum MovementType {
   OPENING
   RECEIPT
@@ -123,15 +133,16 @@ enum MovementType {
 }
 
 model Batch {
-  id            String          @id @default(uuid())
+  id            String           @id @default(uuid())
   itemId        String
-  item          Item            @relation(fields: [itemId], references: [id])
+  item          Item             @relation(fields: [itemId], references: [id])
   batchNumber   String
   expiry        DateTime
   supplierName  String?
-  costPerPack   Decimal?        @db.Decimal(10, 2)
+  costPerPack   Decimal?         @db.Decimal(10, 2)
   movements     StockMovement[]
   transferLines TransferLine[]
+  countLines    StockCountLine[]
 
   @@unique([itemId, batchNumber])
 }
@@ -206,4 +217,33 @@ model TransferLine {
   batchId    String
   batch      Batch    @relation(fields: [batchId], references: [id])
   quantity   Int
+}
+
+// A stock count of part of one site (R23). Differences wait for approval (R25).
+model StockCount {
+  id          String           @id @default(uuid())
+  companyId   String
+  company     Company          @relation(fields: [companyId], references: [id])
+  siteId      String
+  site        Site             @relation(fields: [siteId], references: [id])
+  status      CountStatus      @default(PENDING)
+  countedById String
+  countedBy   Staff            @relation("CountedBy", fields: [countedById], references: [id])
+  decidedById String?
+  decidedBy   Staff?           @relation("DecidedBy", fields: [decidedById], references: [id])
+  reason      String?
+  createdAt   DateTime         @default(now())
+  decidedAt   DateTime?
+  lines       StockCountLine[]
+}
+
+model StockCountLine {
+  id          String     @id @default(uuid())
+  countId     String
+  count       StockCount @relation(fields: [countId], references: [id])
+  batchId     String
+  batch       Batch      @relation(fields: [batchId], references: [id])
+  countedQty  Int
+  expectedQty Int // system stock when the count was saved
+  difference  Int // countedQty - expectedQty
 }
