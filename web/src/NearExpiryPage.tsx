@@ -1,19 +1,22 @@
 import { useEffect, useState } from 'react';
-import { getNearExpiry, type NearExpiryRow } from './api';
+import { getReturns, type ReturnList } from './api';
 
 type Props = { token: string; siteId: string; stockVersion: number; onLogout: () => void };
 
 // Return-to-supplier list: stock within 60 days of expiry (client rule), and stock already expired
 export default function NearExpiryPage({ token, siteId, stockVersion, onLogout }: Props) {
-  const [rows, setRows] = useState<NearExpiryRow[]>([]);
+  const [rows, setRows] = useState<ReturnList['rows']>([]);
+  const [suppliers, setSuppliers] = useState<ReturnList['suppliers']>([]);
   const [days, setDays] = useState(60);
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10)); // list "as on" this date
   const [error, setError] = useState('');
 
   useEffect(() => {
-    getNearExpiry(token, siteId)
-      .then((r) => { setRows(r.rows); setDays(r.days); setError(''); })
+    if (!date) return;
+    getReturns(token, date, siteId)
+      .then((r) => { setRows(r.rows); setSuppliers(r.suppliers); setDays(r.days); setError(''); })
       .catch((err: Error) => (err.message === 'LOGIN_EXPIRED' ? onLogout() : setError(err.message)));
-  }, [token, siteId, stockVersion, onLogout]);
+  }, [token, siteId, date, stockVersion, onLogout]);
 
   const expired = rows.filter((r) => r.expired);
   const units = rows.reduce((sum, r) => sum + r.quantity, 0);
@@ -23,8 +26,9 @@ export default function NearExpiryPage({ token, siteId, stockVersion, onLogout }
       <div className="page-head">
         <div>
           <h2>Near expiry</h2>
-          <span className="muted">Return-to-supplier list: stock expiring within {days} days. Use the Site picker at the top.</span>
+          <span className="muted">Return-to-supplier list: stock expiring within {days} days of the date. Use the Site picker at the top.</span>
         </div>
+        <label className="muted">As on <input className="input input-small" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
         <button className="btn btn-light" onClick={() => window.print()}>Print list</button>
       </div>
 
@@ -32,6 +36,7 @@ export default function NearExpiryPage({ token, siteId, stockVersion, onLogout }
         <div className="stat warn"><div className="stat-label">Batches on the list</div><div className="stat-value">{rows.length}</div></div>
         <div className="stat bad"><div className="stat-label">Already expired</div><div className="stat-value">{expired.length}</div></div>
         <div className="stat"><div className="stat-label">Units to return</div><div className="stat-value">{units.toLocaleString('en-IN')}</div></div>
+        <div className="stat"><div className="stat-label">Suppliers</div><div className="stat-value">{suppliers.length}</div></div>
       </div>
 
       {error && <div className="error">{error}</div>}
@@ -40,7 +45,7 @@ export default function NearExpiryPage({ token, siteId, stockVersion, onLogout }
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>Expiry</th><th>Site</th><th>Medicine</th><th>Batch</th><th>Supplier</th><th>Units</th></tr>
+              <tr><th>Expiry</th><th>Site</th><th>Medicine</th><th>Batch</th><th>Supplier</th><th>Units</th><th>Cost / pack</th></tr>
             </thead>
             <tbody>
               {rows.map((r, i) => (
@@ -54,6 +59,7 @@ export default function NearExpiryPage({ token, siteId, stockVersion, onLogout }
                   <td className="code">{r.batchNumber}</td>
                   <td>{r.supplierName ?? '-'}</td>
                   <td>{r.quantity.toLocaleString('en-IN')}</td>
+                  <td>{r.costPerPack === null ? '-' : `₹${r.costPerPack.toFixed(2)}`}</td>
                 </tr>
               ))}
             </tbody>

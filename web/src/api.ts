@@ -176,3 +176,30 @@ export function createCount(token: string, siteId: string, lines: { batchId: str
 export function decideCount(token: string, id: string, action: 'approve' | 'reject', reason: string) {
   return postJson<Count>(token, `/api/v1/counts/${id}/${action}`, { reason });
 }
+
+// ---------- Issues (counter) ----------
+export type Issue = {
+  id: string; siteId: string; site: string; itemId: string; itemName: string; scheduleH: boolean;
+  quantity: number; issuedBy: string; issuedByRole: string; createdAt: string;
+  prescriberName: string | null; prescriberRegNo: string | null; prescriptionDate: string | null;
+  lines: { batchId: string; batchNumber: string; expiry: string; quantity: number }[];
+};
+export type Prescription = { prescriberName: string; prescriberRegNo: string; prescriptionDate: string };
+export function getIssues(token: string, scheduleHOnly: boolean, from: string, to: string): Promise<Issue[]> {
+  const q = new URLSearchParams({ ...(scheduleHOnly ? { scheduleH: 'true' } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) });
+  return getJson(token, `/api/v1/issues?${q}`);
+}
+export function createIssue(token: string, siteId: string, itemId: string, quantity: number, prescription?: Prescription) {
+  return postJson<Issue>(token, '/api/v1/issues', { siteId, itemId, quantity, ...(prescription ?? {}) });
+}
+
+// ---------- Return-to-supplier list for a chosen date ----------
+export type ReturnList = {
+  date: string; days: number; total: number;
+  suppliers: { supplierName: string; batches: number; units: number }[];
+  rows: (NearExpiryRow & { costPerPack: number | null })[];
+};
+export function getReturns(token: string, date: string, siteId: string): Promise<ReturnList> {
+  const q = new URLSearchParams({ date, ...(siteId ? { siteId } : {}) });
+  return getJson(token, `/api/v1/reports/returns?${q}`);
+}

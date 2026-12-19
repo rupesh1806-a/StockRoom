@@ -16,4 +16,11 @@ Short notes on choices we made, and why.
 | 19 Dec | Expired stock from the item file is now loaded, but stays blocked. | Mentor: load it. The client can see it and return it to the supplier. |
 | 19 Dec | Each medicine has an optional minimum stock that staff can set. Below it = Low stock. | Mentor: "it can be variable as per user". The file has no minimum values. |
 | 19 Dec | Store names stay S01 to S06. The admin can rename them later. | Mentor: "you can add logic according to you". |
-| 19 Dec | Batch recall change request moves to Phase 2. | No approval by the 18 Dec date in our reply; keeps the 25 Dec release safe. See change-request-recall.md. |
+| 19 Dec | Batch recall change request moves to Phase 2. | No approval by the 18 Dec date in our reply; keeps the 25 Dec release safe. See change-request-recall.md. || 19 Dec | Counts: the person counting never sees the system figure; only approvers do. A difference changes stock only after approval with a reason. | BRD R24, R25. |
+| 19 Dec | Count approval limit: up to 1 unit or 0.5% of expected (whichever is more) a store manager can approve; larger needs warehouse manager or admin. | BRD rule 6, acceptance 9. |
+| 19 Dec | Issue (counter) reduces stock with no bill, batch picked by FEFO, expired stock never issued. | BRD 5.1, 5.2, R28, R29. |
+| 19 Dec | Schedule H can be issued only by a Pharmacist (not even an admin), with prescriber name, registration number and prescription date. Checked on the server. | BRD R31, R32, acceptance 2: "by any route". |
+| 19 Dec | An issue locks the item's batch rows while it picks stock, so two counters at once can never take the same last units. | BRD R11, R13. |
+| 19 Dec | Counter roles can issue only at their own site; admin and warehouse manager at any site. | BRD R2. |
+| 19 Dec | Return list for a chosen date (`/reports/returns?date=`): today's stock, batches expiring within 60 days of that date, grouped by supplier. | BRD R35, acceptance 8. |
+| 19 Dec | Demo logins (one per role) are created by the seed only when DEMO_PASSWORD is set. The real admin login stays private. | BRD Annexure A.4: test login per role. |

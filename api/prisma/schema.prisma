@@ -21,6 +21,7 @@ model Company {
   purchaseOrders PurchaseOrder[]
   transfers      Transfer[]
   stockCounts    StockCount[]
+  issues         Issue[]
 }
 
 enum SiteType {
@@ -51,6 +52,7 @@ model Site {
   transfersOut   Transfer[]      @relation("TransferFrom")
   transfersIn    Transfer[]      @relation("TransferTo")
   stockCounts    StockCount[]
+  issues         Issue[]
 
   @@unique([companyId, code])
 }
@@ -79,6 +81,7 @@ model Staff {
   stockMovements StockMovement[]
   countsDone     StockCount[]    @relation("CountedBy")
   countsDecided  StockCount[]    @relation("DecidedBy")
+  issuesDone     Issue[]
 
   @@unique([companyId, email])
 }
@@ -102,6 +105,7 @@ model Item {
   variants           ItemVariant[]
   batches            Batch[]
   purchaseOrderLines PurchaseOrderLine[]
+  issues             Issue[]
 
   @@unique([companyId, code])
 }
@@ -143,6 +147,7 @@ model Batch {
   movements     StockMovement[]
   transferLines TransferLine[]
   countLines    StockCountLine[]
+  issueLines    IssueLine[]
 
   @@unique([itemId, batchNumber])
 }
@@ -246,4 +251,35 @@ model StockCountLine {
   countedQty  Int
   expectedQty Int // system stock when the count was saved
   difference  Int // countedQty - expectedQty
+}
+
+// Stock given out at a store counter (BRD 5.1). It reduces stock but makes no bill.
+// Schedule H items: only a Pharmacist, with the prescription details (R31, R32). The list is the register (R33).
+model Issue {
+  id               String      @id @default(uuid())
+  companyId        String
+  company          Company     @relation(fields: [companyId], references: [id])
+  siteId           String
+  site             Site        @relation(fields: [siteId], references: [id])
+  itemId           String
+  item             Item        @relation(fields: [itemId], references: [id])
+  quantity         Int
+  issuedById       String
+  issuedBy         Staff       @relation(fields: [issuedById], references: [id])
+  prescriberName   String?
+  prescriberRegNo  String?
+  prescriptionDate DateTime?
+  createdAt        DateTime    @default(now())
+  lines            IssueLine[]
+
+  @@index([companyId, createdAt])
+}
+
+model IssueLine {
+  id       String @id @default(uuid())
+  issueId  String
+  issue    Issue  @relation(fields: [issueId], references: [id])
+  batchId  String
+  batch    Batch  @relation(fields: [batchId], references: [id])
+  quantity Int
 }

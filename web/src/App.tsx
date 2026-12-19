@@ -6,6 +6,7 @@ import DashboardPage from './DashboardPage';
 import ReceivingPage from './ReceivingPage';
 import TransfersPage from './TransfersPage';
 import CountsPage from './CountsPage';
+import IssuePage from './IssuePage';
 import NearExpiryPage from './NearExpiryPage';
 import { connectLive } from './live';
 
@@ -110,6 +111,7 @@ function MainApp({ token, onLogout }: { token: string; onLogout: () => void }) {
         <InventoryPage key={siteId} token={token} siteId={siteId} stockVersion={stockVersion} onLogout={onLogout} />
       )}
       {page === 'Receiving' && <ReceivingPage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
+      {page === 'Issue' && <IssuePage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
       {page === 'Transfers' && <TransfersPage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
       {page === 'Counts' && <CountsPage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
       {page === 'Near expiry' && (
