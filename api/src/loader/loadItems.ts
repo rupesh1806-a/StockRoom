@@ -114,9 +114,9 @@ export async function loadItems(
     if (hasStock) {
       if (!exp.expiry) {
         notes.push('stock not loaded: expiry missing');
-      } else if (exp.expiry < today) {
-        notes.push('stock not loaded: already expired (client to confirm, open point 3)');
       } else {
+        // Mentor: load expired stock too. It is blocked from transfers by the expiry check (R29).
+        if (exp.expiry < today) notes.push('already expired: loaded but blocked from transfers');
         const batchNumber = openingBatchNumber(exp.expiry);
         const batch = await prisma.batch.upsert({
           where: { itemId_batchNumber: { itemId: item.id, batchNumber } },

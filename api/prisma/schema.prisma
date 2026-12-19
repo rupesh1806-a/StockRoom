@@ -92,6 +92,8 @@ model Item {
   hsn                String?
   scheduleH          Boolean             @default(false)
   isDiscontinued     Boolean             @default(false)
+    // Minimum stock the user wants to keep (null = not set). Below it = low stock.
+  minStock           Int?
   createdAt          DateTime            @default(now())
   variants           ItemVariant[]
   batches            Batch[]

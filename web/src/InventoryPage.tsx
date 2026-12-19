@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getInventory, type InventoryQuery, type InventoryResult } from './api';
+import { getInventory, setMinStock, type InventoryQuery, type InventoryResult, type InventoryRow } from './api';
 import BatchesPanel from './BatchesPanel';
 
 type Props = { token: string; siteId: string; stockVersion: number; onLogout: () => void };
@@ -8,6 +8,7 @@ type Filter = InventoryQuery['filter'];
 const TABS: { value: Filter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'out', label: 'Out of stock' },
+  { value: 'low', label: 'Low stock' },
   { value: 'expiring', label: 'Expiring ≤ 60 days' },
 ];
 
@@ -26,6 +27,7 @@ export default function InventoryPage({ token, siteId, stockVersion, onLogout }:
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [openItem, setOpenItem] = useState<{ id: string; name: string } | null>(null); // which medicine's batches are open
+  const [reload, setReload] = useState(0); // +1 = load the page again (after saving a minimum)
 
   // Wait 300 ms after the last key press, then search (so we don't call the API on every letter)
   useEffect(() => {
@@ -52,7 +54,25 @@ export default function InventoryPage({ token, siteId, stockVersion, onLogout }:
         if (!ignore) setLoading(false);
       });
     return () => { ignore = true; };
-  }, [token, search, siteId, filter, page, stockVersion, onLogout]);
+  }, [token, search, siteId, filter, page, stockVersion, reload, onLogout]);
+
+  // Ask for a new minimum stock and save it. Empty = clear it.
+  async function editMin(r: InventoryRow) {
+    const answer = window.prompt(`Minimum stock for ${r.name} (empty = no minimum)`, r.minStock?.toString() ?? '');
+    if (answer === null) return; // Cancel pressed
+    const value = answer.trim() === '' ? null : Number(answer);
+    if (value !== null && (!Number.isInteger(value) || value < 0)) {
+      alert('Please enter a whole number, 0 or more');
+      return;
+    }
+    try {
+      await setMinStock(token, r.id, value);
+      setReload((n) => n + 1);
+    } catch (err) {
+      if ((err as Error).message === 'LOGIN_EXPIRED') onLogout();
+      else alert((err as Error).message);
+    }
+  }
 
   const s = data?.summary;
   const first = data && data.total > 0 ? (data.page - 1) * data.pageSize + 1 : 0;
@@ -76,6 +96,10 @@ export default function InventoryPage({ token, siteId, stockVersion, onLogout }:
         <div className="stat bad">
           <div className="stat-label">Out of stock</div>
           <div className="stat-value">{s?.outOfStock ?? '-'}</div>
+        </div>
+        <div className="stat warn">
+          <div className="stat-label">Low stock</div>
+          <div className="stat-value">{s?.lowStock ?? '-'}</div>
         </div>
         <div className="stat warn">
           <div className="stat-label">Expiring ≤ 60 days</div>
@@ -120,6 +144,7 @@ export default function InventoryPage({ token, siteId, stockVersion, onLogout }:
                   <th>Medicine</th>
                   <th>Code</th>
                   <th>Total stock</th>
+                  <th>Min</th>
                   <th>In transit</th>
                   <th>Nearest expiry</th>
                   <th>Schedule</th>
@@ -135,9 +160,14 @@ export default function InventoryPage({ token, siteId, stockVersion, onLogout }:
                     </td>
                     <td className="code">{r.code}</td>
                     <td>
-                      <span className={r.stock <= 0 ? 'qty zero' : 'qty'}>
+                      <span className={r.stock <= 0 ? 'qty zero' : r.lowStock ? 'qty low' : 'qty'}>
                         {r.stock.toLocaleString('en-IN')}
                       </span>
+                    </td>
+                    <td>
+                      <button className="link-btn" onClick={() => editMin(r)}>
+                        {r.minStock !== null ? r.minStock.toLocaleString('en-IN') : 'Set'}
+                      </button>
                     </td>
                     <td>{r.inTransit > 0 ? r.inTransit.toLocaleString('en-IN') : '-'}</td>
                     <td className={r.expiringSoon ? 'exp-soon' : undefined}>{formatDate(r.nearestExpiry)}</td>
