@@ -14,7 +14,7 @@ type Props = {
 };
 
 // Menu items: one page each
-export const MENU = ['Dashboard', 'Inventory', 'Receiving', 'Transfers', 'Counts', 'Near expiry'];
+export const MENU = ['Dashboard', 'Inventory', 'Receiving', 'Issue', 'Transfers', 'Counts', 'Near expiry'];
 
 export default function Layout({ sites, siteId, onSiteChange, onLogout, live, notice, page, onPageChange, children }: Props) {
   return (
