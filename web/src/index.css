@@ -673,3 +673,143 @@ tbody tr:hover td {
   background: #e8f3ec;
   color: #1d6b3a;
 }
+/* ---------- Forms on the new pages ---------- */
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  align-items: end;
+  margin-bottom: 18px;
+}
+
+.form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.form-grid .wide {
+  grid-column: span 2;
+}
+
+.btn-small {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.input-small {
+  max-width: 120px;
+}
+
+.success {
+  background: #e7f6ec;
+  color: #1d7a3e;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+}
+
+.small {
+  font-size: 12px;
+}
+
+/* Medicine picker */
+.picker {
+  position: relative;
+}
+
+.picker-list {
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  left: 0;
+  right: 0;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.picker-list button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 9px 12px;
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.picker-list button:hover {
+  background: #f6f5f2;
+}
+
+.picked {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  color: var(--ink, #141a2e);
+}
+
+/* Status badges */
+.status {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  margin-left: 4px;
+}
+
+.status.draft,
+.status.pending {
+  background: #fdf3e1;
+  color: #9a5b00;
+}
+
+.status.dispatched {
+  background: #e6efff;
+  color: #2450a8;
+}
+
+.status.received,
+.status.approved {
+  background: #e7f6ec;
+  color: #1d7a3e;
+}
+
+.status.rejected {
+  background: #fdeeec;
+  color: var(--danger);
+}
+
+/* Dashboard cards are buttons */
+.stats-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.stat-link {
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.stat-link:hover {
+  border-color: var(--accent);
+}
+
+@media (max-width: 900px) {
+  .form-grid .wide {
+    grid-column: auto;
+  }
+  .stats-3 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

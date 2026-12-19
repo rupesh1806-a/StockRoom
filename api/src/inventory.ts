@@ -139,6 +139,49 @@ inventoryRouter.get('/', async (req, res) => {
   });
 });
 
+// GET /api/v1/inventory/near-expiry?siteId=  → the return-to-supplier list (client rule, BRD rule 8)
+// Every batch with stock that expires within 60 days (or is already expired), earliest first
+inventoryRouter.get('/near-expiry', async (req, res) => {
+  const user = res.locals.user as AuthUser;
+  const siteId = typeof req.query.siteId === 'string' && req.query.siteId ? req.query.siteId : undefined;
+  const soon = new Date(Date.now() + NEAR_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
+
+  // Stock per site and batch, only for batches expiring soon
+  const groups = await prisma.stockMovement.groupBy({
+    by: ['siteId', 'batchId'],
+    where: { companyId: user.companyId, ...(siteId ? { siteId } : {}), batch: { expiry: { lte: soon } } },
+    _sum: { quantity: true },
+  });
+  const withStock = groups.filter((g) => (g._sum.quantity ?? 0) > 0);
+
+  const batches = await prisma.batch.findMany({
+    where: { id: { in: withStock.map((g) => g.batchId) } },
+    select: { id: true, batchNumber: true, expiry: true, supplierName: true, item: { select: { name: true, code: true } } },
+  });
+  const sites = await prisma.site.findMany({ where: { companyId: user.companyId }, select: { id: true, code: true } });
+  const batchOf = new Map(batches.map((b) => [b.id, b]));
+  const siteOf = new Map(sites.map((s) => [s.id, s.code]));
+  const today = new Date();
+
+  const rows = withStock
+    .map((g) => {
+      const b = batchOf.get(g.batchId)!;
+      return {
+        site: siteOf.get(g.siteId),
+        itemName: b.item.name,
+        itemCode: b.item.code,
+        batchNumber: b.batchNumber,
+        expiry: b.expiry,
+        expired: b.expiry < today,
+        supplierName: b.supplierName,
+        quantity: g._sum.quantity ?? 0,
+      };
+    })
+    .sort((a, b) => a.expiry.getTime() - b.expiry.getTime() || a.itemName.localeCompare(b.itemName));
+
+  res.json({ days: NEAR_EXPIRY_DAYS, total: rows.length, rows });
+});
+
 // GET /api/v1/inventory/sites → the site picker on the screen
 inventoryRouter.get('/sites', async (_req, res) => {
   const user = res.locals.user as AuthUser;

@@ -2,6 +2,11 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { getSites, login, type Site } from './api';
 import Layout from './Layout';
 import InventoryPage from './InventoryPage';
+import DashboardPage from './DashboardPage';
+import ReceivingPage from './ReceivingPage';
+import TransfersPage from './TransfersPage';
+import CountsPage from './CountsPage';
+import NearExpiryPage from './NearExpiryPage';
 import { connectLive } from './live';
 
 function LoginPage({ onLogin }: { onLogin: (token: string) => void }) {
@@ -68,6 +73,7 @@ function MainApp({ token, onLogout }: { token: string; onLogout: () => void }) {
   const [live, setLive] = useState(false); // is the live connection open?
   const [notice, setNotice] = useState(''); // last message from the server
   const [stockVersion, setStockVersion] = useState(0); // goes up by 1 each time stock changes
+  const [page, setPage] = useState('Dashboard'); // which menu page is open
 
   // Load the site list once, for the Site picker
   useEffect(() => {
@@ -92,9 +98,23 @@ function MainApp({ token, onLogout }: { token: string; onLogout: () => void }) {
   }, [token]);
 
   return (
-    <Layout sites={sites} siteId={siteId} onSiteChange={setSiteId} onLogout={onLogout} live={live} notice={notice}>
+    <Layout
+      sites={sites} siteId={siteId} onSiteChange={setSiteId} onLogout={onLogout}
+      live={live} notice={notice} page={page} onPageChange={setPage}
+    >
+      {page === 'Dashboard' && (
+        <DashboardPage token={token} siteId={siteId} stockVersion={stockVersion} onLogout={onLogout} onOpen={setPage} />
+      )}
       {/* key={siteId}: a new site starts the page fresh from page 1 */}
-      <InventoryPage key={siteId} token={token} siteId={siteId} stockVersion={stockVersion} onLogout={onLogout} />
+      {page === 'Inventory' && (
+        <InventoryPage key={siteId} token={token} siteId={siteId} stockVersion={stockVersion} onLogout={onLogout} />
+      )}
+      {page === 'Receiving' && <ReceivingPage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
+      {page === 'Transfers' && <TransfersPage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
+      {page === 'Counts' && <CountsPage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
+      {page === 'Near expiry' && (
+        <NearExpiryPage token={token} siteId={siteId} stockVersion={stockVersion} onLogout={onLogout} />
+      )}
     </Layout>
   );
 }

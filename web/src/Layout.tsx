@@ -8,20 +8,15 @@ type Props = {
   onLogout: () => void;
   live: boolean;
   notice: string;
+  page: string;
+  onPageChange: (page: string) => void;
   children: ReactNode;
 };
 
-// Menu items. Only Inventory is built now; the others come in later weeks.
-const MENU = [
-  { label: 'Dashboard', ready: false },
-  { label: 'Inventory', ready: true },
-  { label: 'Receiving', ready: false },
-  { label: 'Transfers', ready: false },
-  { label: 'Counts', ready: false },
-  { label: 'Near expiry', ready: false },
-];
+// Menu items: one page each
+export const MENU = ['Dashboard', 'Inventory', 'Receiving', 'Transfers', 'Counts', 'Near expiry'];
 
-export default function Layout({ sites, siteId, onSiteChange, onLogout, live, notice, children }: Props) {
+export default function Layout({ sites, siteId, onSiteChange, onLogout, live, notice, page, onPageChange, children }: Props) {
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -31,13 +26,8 @@ export default function Layout({ sites, siteId, onSiteChange, onLogout, live, no
         </div>
 
         {MENU.map((m) => (
-          <button
-            key={m.label}
-            className={m.label === 'Inventory' ? 'side-link active' : 'side-link'}
-            disabled={!m.ready}
-            title={m.ready ? undefined : 'Coming soon'}
-          >
-            {m.label}
+          <button key={m} className={m === page ? 'side-link active' : 'side-link'} onClick={() => onPageChange(m)}>
+            {m}
           </button>
         ))}
 
