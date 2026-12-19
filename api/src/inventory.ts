@@ -11,12 +11,12 @@ const NEAR_EXPIRY_DAYS = 60; // BRD rule 8
 const querySchema = z.object({
   search: z.string().trim().optional(),
   siteId: z.string().optional(),
-  filter: z.enum(['all', 'out', 'expiring']).default('all'),
+  filter: z.enum(['all', 'out', 'low', 'expiring']).default('all'),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(50),
 });
 
-// GET /api/v1/inventory?search=&siteId=&filter=all|out|expiring&page=1&pageSize=50
+// GET /api/v1/inventory?search=&siteId=&filter=all|out|low|expiring&page=1&pageSize=50
 // One row per medicine: total stock, stock in transit and the nearest expiry
 inventoryRouter.get('/', async (req, res) => {
   const user = res.locals.user as AuthUser;
@@ -52,7 +52,7 @@ inventoryRouter.get('/', async (req, res) => {
         : {}),
     },
     select: {
-      id: true, code: true, name: true, genericName: true, scheduleH: true,
+      id: true, code: true, name: true, genericName: true, scheduleH: true, minStock: true,
       variants: { select: { packName: true } },
     },
     orderBy: { name: 'asc' },
@@ -103,6 +103,9 @@ inventoryRouter.get('/', async (req, res) => {
       packs: it.variants.map((v) => v.packName),
       scheduleH: it.scheduleH,
       stock: s.stock,
+      minStock: it.minStock,
+      // Low stock = some stock left, but less than the minimum the user set
+      lowStock: it.minStock !== null && s.stock > 0 && s.stock < it.minStock,
       inTransit: s.inTransit,
       nearestExpiry: s.nearestExpiry,
       expiringSoon: s.nearestExpiry !== null && s.nearestExpiry <= soon,
@@ -113,13 +116,17 @@ inventoryRouter.get('/', async (req, res) => {
   const summary = {
     medicines: rows.length,
     outOfStock: rows.filter((r) => r.stock <= 0).length,
+    lowStock: rows.filter((r) => r.lowStock).length,
     expiringSoon: rows.filter((r) => r.expiringSoon).length,
     inTransit: rows.reduce((sum, r) => sum + r.inTransit, 0),
   };
 
   // 7. Filter, then cut out one page
   const filtered = rows.filter((r) =>
-    filter === 'out' ? r.stock <= 0 : filter === 'expiring' ? r.expiringSoon : true,
+    filter === 'out' ? r.stock <= 0
+      : filter === 'low' ? r.lowStock
+      : filter === 'expiring' ? r.expiringSoon
+      : true,
   );
   const start = (page - 1) * pageSize;
 

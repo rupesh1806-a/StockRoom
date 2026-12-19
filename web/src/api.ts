@@ -41,13 +41,15 @@ export type InventoryRow = {
   packs: string[];
   scheduleH: boolean;
   stock: number;
+  minStock: number | null;
+  lowStock: boolean;
   inTransit: number;
   nearestExpiry: string | null;
   expiringSoon: boolean;
 };
 
 export type InventoryResult = {
-  summary: { medicines: number; outOfStock: number; expiringSoon: number; inTransit: number };
+  summary: { medicines: number; outOfStock: number; lowStock: number; expiringSoon: number; inTransit: number };
   total: number;
   page: number;
   pageSize: number;
@@ -62,7 +64,7 @@ export type StockResult = { itemName: string; total: number; inTransit: number; 
 export type InventoryQuery = {
   search: string;
   siteId: string;
-  filter: 'all' | 'out' | 'expiring';
+  filter: 'all' | 'out' | 'low' | 'expiring';
   page: number;
 };
 
@@ -89,4 +91,16 @@ export function getSites(token: string): Promise<Site[]> {
 
 export function getStock(token: string, productId: string): Promise<StockResult> {
   return getJson(token, `/api/v1/stock?productId=${encodeURIComponent(productId)}`);
+}
+
+// Set (or clear with null) the minimum stock of one medicine
+export async function setMinStock(token: string, itemId: string, minStock: number | null): Promise<void> {
+  const res = await fetch(`${API_URL}/api/v1/products/${itemId}/min-stock`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ minStock }),
+  });
+  if (res.status === 401) throw new Error('LOGIN_EXPIRED');
+  if (res.status === 403) throw new Error('You are not allowed to change the minimum stock');
+  if (!res.ok) throw new Error('Could not save the minimum stock');
 }
