@@ -686,6 +686,7 @@ tbody tr:hover td {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  line-height: 18px;
   font-size: 13px;
   font-weight: 600;
   color: var(--muted);
@@ -822,7 +823,8 @@ tbody tr:hover td {
 }
 .form-grid > .btn {
   height: 44px;
-  align-self: end;
+  align-self: start;
+  margin-top: 24px; /* label line (18px) + gap (6px): button top = box top */
 }
 
 /* Issue page: checkbox and its label on one line */
