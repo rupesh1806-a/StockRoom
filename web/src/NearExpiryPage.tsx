@@ -28,8 +28,12 @@ export default function NearExpiryPage({ token, siteId, stockVersion, onLogout }
           <h2>Near expiry</h2>
           <span className="muted">Return-to-supplier list: stock expiring within {days} days of the date. Use the Site picker at the top.</span>
         </div>
-        <label className="muted">As on <input className="input input-small" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-        <button className="btn btn-light" onClick={() => window.print()}>Print list</button>
+        <div className="head-actions">
+          <label className="muted">As on
+            <input className="input input-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+          <button className="btn btn-light" onClick={() => window.print()}>Print list</button>
+        </div>
       </div>
 
       <div className="stats">
