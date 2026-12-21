@@ -9,6 +9,7 @@ import CountsPage from './CountsPage';
 import IssuePage from './IssuePage';
 import NearExpiryPage from './NearExpiryPage';
 import { connectLive } from './live';
+import { roleFromToken } from './roles';
 
 function LoginPage({ onLogin }: { onLogin: (token: string) => void }) {
   const [email, setEmail] = useState('');
@@ -75,6 +76,7 @@ function MainApp({ token, onLogout }: { token: string; onLogout: () => void }) {
   const [notice, setNotice] = useState(''); // last message from the server
   const [stockVersion, setStockVersion] = useState(0); // goes up by 1 each time stock changes
   const [page, setPage] = useState('Dashboard'); // which menu page is open
+  const role = roleFromToken(token); // used only to hide buttons this person cannot use
 
   // Load the site list once, for the Site picker
   useEffect(() => {
@@ -111,9 +113,9 @@ function MainApp({ token, onLogout }: { token: string; onLogout: () => void }) {
         <InventoryPage key={siteId} token={token} siteId={siteId} stockVersion={stockVersion} onLogout={onLogout} />
       )}
       {page === 'Receiving' && <ReceivingPage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
-      {page === 'Issue' && <IssuePage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
+      {page === 'Issue' && <IssuePage token={token} role={role} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
       {page === 'Transfers' && <TransfersPage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
-      {page === 'Counts' && <CountsPage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
+      {page === 'Counts' && <CountsPage token={token} role={role} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
       {page === 'Near expiry' && (
         <NearExpiryPage token={token} siteId={siteId} stockVersion={stockVersion} onLogout={onLogout} />
       )}

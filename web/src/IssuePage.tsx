@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createIssue, getIssues, type Issue, type Item, type Site } from './api';
 import ItemPicker from './ItemPicker';
+import { canIssue, canIssueScheduleH, type Role } from './roles';
 
-type Props = { token: string; sites: Site[]; stockVersion: number; onLogout: () => void };
+type Props = { token: string; role: Role | null; sites: Site[]; stockVersion: number; onLogout: () => void };
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -11,7 +12,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 // Issue: give stock out at the counter. The system picks the batch (earliest expiry first).
 // Schedule H: only a Pharmacist, with the prescription details. The server checks this too.
-export default function IssuePage({ token, sites, stockVersion, onLogout }: Props) {
+export default function IssuePage({ token, role, sites, stockVersion, onLogout }: Props) {
   const [siteId, setSiteId] = useState('');
   const [item, setItem] = useState<Item | null>(null);
   const [qty, setQty] = useState('');
@@ -59,6 +60,10 @@ export default function IssuePage({ token, sites, stockVersion, onLogout }: Prop
         {onlyH && <button className="btn btn-light" onClick={() => window.print()}>Print register</button>}
       </div>
 
+      {!canIssue(role) && (
+        <div className="card muted" style={{ marginBottom: 16 }}>Your role can see the issue register but cannot issue stock.</div>
+      )}
+      {canIssue(role) && (
       <form className="card form-grid" onSubmit={handleSubmit}>
         <label>Site
           <select className="select" value={siteId} onChange={(e) => setSiteId(e.target.value)}>
@@ -74,7 +79,11 @@ export default function IssuePage({ token, sites, stockVersion, onLogout }: Prop
         </label>
         {item?.scheduleH && (
           <>
-            <p className="wide muted small"><span className="badge-h">Sch H</span> Pharmacist only. Enter the prescription details.</p>
+            <p className="wide muted small"><span className="badge-h">Sch H</span>{' '}
+              {canIssueScheduleH(role)
+                ? 'Pharmacist only. Enter the prescription details.'
+                : 'Only a Pharmacist can issue this medicine. Ask the pharmacist on duty.'}
+            </p>
             <label>Prescriber name
               <input className="input" value={prescriberName} onChange={(e) => setPrescriberName(e.target.value)} />
             </label>
@@ -86,8 +95,9 @@ export default function IssuePage({ token, sites, stockVersion, onLogout }: Prop
             </label>
           </>
         )}
-        <button className="btn" type="submit">Issue stock</button>
+        <button className="btn" type="submit" disabled={!!item?.scheduleH && !canIssueScheduleH(role)}>Issue stock</button>
       </form>
+      )}
 
       {message && <div className="success">{message}</div>}
       {error && <div className="error">{error}</div>}
