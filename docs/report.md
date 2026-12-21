@@ -57,28 +57,44 @@ Data model (main tables): Company, Site, Staff (role + site), Item, ItemVariant 
 
 ## 4. How the project works (screens)
 
-> Screenshots: add one image under each heading below (take them from the live site).
+Each person logs in with their own account; the role decides what they can do.
+
+![Login](screens/0-login.jpg)
 
 ### 4.1 Dashboard
 Six cards: medicines, out of stock, low stock, near-expiry batches, transfers on the van, counts waiting for approval. Each card opens its page.
 
+![Dashboard](screens/1-dashboard.jpg)
+
 ### 4.2 Inventory
 Every medicine with stock at each site, live from the ledger. Search as you type by name, generic name or code. Filters for out of stock, low stock (minimum set per item), and expiring within 60 days. "View batches" shows each batch in FEFO order.
+
+![Inventory](screens/2-inventory.jpg)
 
 ### 4.3 Receiving (R14 to R17)
 Create a purchase order (supplier, site, medicine, quantity). Receive it in one or more deliveries with batch number and expiry. Receiving more than ordered is refused by the API.
 
+![Receiving](screens/3-receiving.jpg)
+
 ### 4.4 Issue (R28, R29, R31 to R33)
 Counter staff choose the site, medicine and quantity; the system picks the batch. For a Schedule H medicine the screen asks for the prescriber's name, registration number and prescription date, and **only a pharmacist** can issue it. Counter staff, and even an admin, get "Only a Pharmacist can issue a Schedule H item". The Schedule H register can be filtered by date and printed for the drug inspector.
+
+![Issue](screens/4-issue.jpg)
 
 ### 4.5 Transfers (R18, R19)
 Create a transfer between sites, dispatch it (stock leaves and shows as in transit), then receive it at the destination. Receiving twice is refused. Expired batches cannot be sent.
 
+![Transfers](screens/5-transfers.jpg)
+
 ### 4.6 Counts (R23 to R25, rule 6)
 Choose a site and medicine, and enter what was found for each batch. The person counting does **not** see the system figure. A difference changes stock only after approval with a reason. A store manager can approve up to 1 unit or 0.5% of the expected quantity; anything larger needs the warehouse manager or an admin.
 
+![Counts](screens/6-counts.jpg)
+
 ### 4.7 Near expiry (R35, rule 8)
 Return-to-supplier list: every batch with stock that expires within 60 days of a chosen date, with site, supplier, units and cost per pack. Printable.
+
+![Near expiry](screens/7-near-expiry.jpg)
 
 ### 4.8 Loading the client's data (R38, R39)
 The client's export (`GK_ITEM_EXPORT_19NOV.xlsx`) is loaded as a BullMQ background job. Each of the 3,214 rows is reported as loaded, loaded with a correction, or left out with a reason. Loading twice gives the same result. Cleaning rules (dates like `03/27`, packs like `STRIP OF 10`, negative quantities, schedule `Y`) are listed in the decision log.
@@ -107,7 +123,7 @@ I (Joshi Morardas) wrote and committed most of the code from my own GitHub accou
 | 1 | Team roles and module split; project skeleton (React, Node, Docker) | #1, #2 |
 | 2 | Prisma schema; login with JWT; item search; seed; staging on Render; BullMQ item loader with row report | #3, #4, #5, #6 |
 | 3 | Stock ledger and tenant isolation tests with CI; receiving against purchase orders; two-step transfers; opening stock load; inventory API and screen | #7 to #12 |
-| 4 | Socket.io live updates and the 50-parallel test; FEFO and expiry blocking; min stock; change request reply and decision log; counts with approval; all menu screens; Issue with Schedule H control; returns list by date; demo logins | #13 to #17 |
+| 4 | Socket.io live updates and the 50-parallel test; FEFO and expiry blocking; min stock; change request reply and decision log; counts with approval; all menu screens; Issue with Schedule H control; returns list by date; demo logins; form layout fixes on all screens | #13 to #19 |
 
 I also replied to the client's change request (batch recall) with what changes, effort and risk; it was moved to Phase 2 because no approval came before the release date (see `docs/change-request-recall.md`).
 

@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
 import { createCount, decideCount, getCounts, getStock, type Count, type Item, type Site, type StockLine } from './api';
 import ItemPicker from './ItemPicker';
+import { canApprove, canReject, type Role } from './roles';
 
-type Props = { token: string; sites: Site[]; stockVersion: number; onLogout: () => void };
+type Props = { token: string; role: Role | null; sites: Site[]; stockVersion: number; onLogout: () => void };
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
 // Counts: count part of a site, then a manager approves or rejects the difference
-export default function CountsPage({ token, sites, stockVersion, onLogout }: Props) {
+export default function CountsPage({ token, role, sites, stockVersion, onLogout }: Props) {
   const [list, setList] = useState<Count[]>([]);
   const [siteId, setSiteId] = useState('');
   const [item, setItem] = useState<Item | null>(null);
@@ -138,8 +139,12 @@ export default function CountsPage({ token, sites, stockVersion, onLogout }: Pro
                   <td>
                     {c.status === 'PENDING' && (
                       <>
-                        <button className="btn btn-small" onClick={() => decide(c.id, 'approve')}>Approve</button>{' '}
-                        <button className="btn btn-small btn-light" onClick={() => decide(c.id, 'reject')}>Reject</button>
+                        {canApprove(role, c.needsSeniorApproval) && (
+                          <button className="btn btn-small" onClick={() => decide(c.id, 'approve')}>Approve</button>
+                        )}{' '}
+                        {canReject(role) && (
+                          <button className="btn btn-small btn-light" onClick={() => decide(c.id, 'reject')}>Reject</button>
+                        )}
                       </>
                     )}
                   </td>
