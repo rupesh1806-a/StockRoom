@@ -45,6 +45,11 @@ function toView(t: TransferWithLines) {
 class StepError extends Error {}
 class StockError extends Error {}
 class ExpiredError extends Error {}
+class RecalledError extends Error {
+  constructor(public batchNumber: string) {
+    super('Batch recalled');
+  }
+}
 
 // Send 409 with the transfer's real status
 async function sendStepError(res: Response, id: string, action: string) {
@@ -93,6 +98,10 @@ transfersRouter.post('/', async (req, res) => {
       }
       if (isExpired(batch.expiry)) {
         res.status(409).json({ error: `Batch ${batch.batchNumber} is expired and cannot be transferred` });
+        return;
+      }
+      if (batch.recalledAt) {
+        res.status(409).json({ error: `Batch ${batch.batchNumber} is recalled and cannot be transferred` });
         return;
       }
       batchLines.push({ batchId: batch.id, quantity: line.quantity });
@@ -186,6 +195,9 @@ transfersRouter.post('/:id/dispatch', async (req, res) => {
         where: { id: { in: transfer.lines.map((l) => l.batchId) } },
       });
       if (lineBatches.some((b) => isExpired(b.expiry))) throw new ExpiredError();
+      // A recalled batch can never leave either
+      const recalled = lineBatches.find((b) => b.recalledAt);
+      if (recalled) throw new RecalledError(recalled.batchNumber);
 
       // How much of each batch we need (a batch can be on more than one line)
       const needed = new Map<string, number>();
@@ -221,6 +233,10 @@ transfersRouter.post('/:id/dispatch', async (req, res) => {
       res.status(409).json({ error: 'Cannot dispatch: a batch on this transfer is expired' });
       return;
     }
+    if (e instanceof RecalledError) {
+      res.status(409).json({ error: `Cannot dispatch: batch ${e.batchNumber} is recalled` });
+      return;
+    }
     if (e instanceof StockError) {
       res.status(409).json({ error: 'Not enough stock at the source site' });
       return;
@@ -252,6 +268,13 @@ transfersRouter.post('/:id/receive', async (req, res) => {
       });
       if (changed.count === 0) throw new StepError();
 
+      // Recall: a batch recalled while on the van is blocked on arrival too.
+      // The transfer stays DISPATCHED, so the stock never enters the store.
+      const recalled = await tx.batch.findFirst({
+        where: { id: { in: transfer.lines.map((l) => l.batchId) }, recalledAt: { not: null } },
+      });
+      if (recalled) throw new RecalledError(recalled.batchNumber);
+
       // Ledger: stock enters the destination site
       await tx.stockMovement.createMany({
         data: transfer.lines.map((l) => ({
@@ -267,6 +290,10 @@ transfersRouter.post('/:id/receive', async (req, res) => {
     });
   } catch (e) {
     if (e instanceof StepError) return sendStepError(res, transfer.id, 'receive');
+    if (e instanceof RecalledError) {
+      res.status(409).json({ error: `Cannot receive: batch ${e.batchNumber} is recalled. Keep it aside for return.` });
+      return;
+    }
     throw e;
   }
 

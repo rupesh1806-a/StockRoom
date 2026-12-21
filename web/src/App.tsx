@@ -8,6 +8,7 @@ import TransfersPage from './TransfersPage';
 import CountsPage from './CountsPage';
 import IssuePage from './IssuePage';
 import NearExpiryPage from './NearExpiryPage';
+import RecallsPage from './RecallsPage';
 import { connectLive } from './live';
 import { roleFromToken } from './roles';
 
@@ -116,6 +117,7 @@ function MainApp({ token, onLogout }: { token: string; onLogout: () => void }) {
       {page === 'Issue' && <IssuePage token={token} role={role} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
       {page === 'Transfers' && <TransfersPage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
       {page === 'Counts' && <CountsPage token={token} role={role} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
+      {page === 'Recalls' && <RecallsPage token={token} role={role} stockVersion={stockVersion} onLogout={onLogout} />}
       {page === 'Near expiry' && (
         <NearExpiryPage token={token} siteId={siteId} stockVersion={stockVersion} onLogout={onLogout} />
       )}

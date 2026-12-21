@@ -7,6 +7,7 @@ export type Role =
 
 const CAN_ISSUE: Role[] = ['ADMIN', 'WAREHOUSE_MANAGER', 'PHARMACIST', 'STORE_MANAGER', 'STORE_STAFF'];
 const CAN_APPROVE: Role[] = ['ADMIN', 'WAREHOUSE_MANAGER', 'STORE_MANAGER'];
+const CAN_RECALL: Role[] = ['ADMIN', 'WAREHOUSE_MANAGER', 'PHARMACIST'];
 const CAN_APPROVE_LARGE: Role[] = ['ADMIN', 'WAREHOUSE_MANAGER'];
 
 // Read the role from the login token (the middle part of a JWT is base64url JSON).
@@ -29,3 +30,4 @@ export function canApprove(role: Role | null, needsSeniorApproval: boolean) {
   if (role === null) return false;
   return needsSeniorApproval ? CAN_APPROVE_LARGE.includes(role) : CAN_APPROVE.includes(role);
 }
+export const canRecall = (role: Role | null) => role !== null && CAN_RECALL.includes(role);
