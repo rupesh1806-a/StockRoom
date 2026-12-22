@@ -53,6 +53,7 @@ model Site {
   transfersIn    Transfer[]      @relation("TransferTo")
   stockCounts    StockCount[]
   issues         Issue[]
+  recallBlocks   RecallBlock[]
 
   @@unique([companyId, code])
 }
@@ -67,21 +68,23 @@ model Location {
 }
 
 model Staff {
-  id             String          @id @default(uuid())
-  companyId      String
-  company        Company         @relation(fields: [companyId], references: [id])
-  siteId         String?
-  site           Site?           @relation(fields: [siteId], references: [id])
-  name           String
-  email          String
-  passwordHash   String
-  role           Role
-  isActive       Boolean         @default(true)
-  createdAt      DateTime        @default(now())
-  stockMovements StockMovement[]
-  countsDone     StockCount[]    @relation("CountedBy")
-  countsDecided  StockCount[]    @relation("DecidedBy")
-  issuesDone     Issue[]
+  id                String          @id @default(uuid())
+  companyId         String
+  company           Company         @relation(fields: [companyId], references: [id])
+  siteId            String?
+  site              Site?           @relation(fields: [siteId], references: [id])
+  name              String
+  email             String
+  passwordHash      String
+  role              Role
+  isActive          Boolean         @default(true)
+  createdAt         DateTime        @default(now())
+  stockMovements    StockMovement[]
+  countsDone        StockCount[]    @relation("CountedBy")
+  countsDecided     StockCount[]    @relation("DecidedBy")
+  issuesDone        Issue[]
+  transfersReturned Transfer[]      @relation("ReturnedBy")
+  recallBlocks      RecallBlock[]
 
   @@unique([companyId, email])
 }
@@ -151,6 +154,7 @@ model Batch {
   transferLines TransferLine[]
   countLines    StockCountLine[]
   issueLines    IssueLine[]
+  recallBlocks  RecallBlock[]
 
   @@unique([itemId, batchNumber])
 }
@@ -201,6 +205,7 @@ enum TransferStatus {
   DRAFT
   DISPATCHED
   RECEIVED
+  RETURNED // sent back to the source site (recalled stock on the van)
 }
 
 model Transfer {
@@ -215,6 +220,9 @@ model Transfer {
   createdAt    DateTime       @default(now())
   dispatchedAt DateTime?
   receivedAt   DateTime?
+  returnedAt   DateTime?
+  returnedById String?
+  returnedBy   Staff?         @relation("ReturnedBy", fields: [returnedById], references: [id])
   lines        TransferLine[]
 }
 
@@ -272,6 +280,9 @@ model Issue {
   prescriberName   String?
   prescriberRegNo  String?
   prescriptionDate DateTime?
+  // Schedule H register: patient details (required for Schedule H from the recall release)
+  patientName      String?
+  patientAddress   String?
   createdAt        DateTime    @default(now())
   lines            IssueLine[]
 
@@ -285,4 +296,21 @@ model IssueLine {
   batchId  String
   batch    Batch  @relation(fields: [batchId], references: [id])
   quantity Int
+}
+
+// Someone tried to move a recalled batch and was blocked (kept so managers can see who tried)
+model RecallBlock {
+  id        String   @id @default(uuid())
+  companyId String
+  batchId   String
+  batch     Batch    @relation(fields: [batchId], references: [id])
+  siteId    String
+  site      Site     @relation(fields: [siteId], references: [id])
+  staffId   String
+  staff     Staff    @relation(fields: [staffId], references: [id])
+  action    String // ISSUE, TRANSFER, DISPATCH, RECEIVE, RECEIPT
+  quantity  Int
+  createdAt DateTime @default(now())
+
+  @@index([companyId, batchId])
 }

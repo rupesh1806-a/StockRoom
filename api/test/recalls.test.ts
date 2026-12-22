@@ -17,6 +17,7 @@ let goodId: string; // batch R-02 (stays fine)
 let vanTransferId: string; // R-01 on the van from WH to S01
 let token: string; // warehouse manager
 let viewerToken: string;
+let staffToken: string; // counter staff at S02
 
 beforeAll(async () => {
   // Warehouse + 2 stores. R-01: 100 at WH, 20 at S02. R-02: 50 at WH.
@@ -35,6 +36,10 @@ beforeAll(async () => {
     data: { companyId, name: 'Viewer', email: `rv-${run}@test.local`, passwordHash: hash, role: 'VIEWER' },
   });
 
+  const counter = await prisma.staff.create({
+    data: { companyId, siteId: s02.id, name: 'Counter Staff', email: `rs-${run}@test.local`, passwordHash: hash, role: 'STORE_STAFF' },
+  });
+
   const item = await prisma.item.create({ data: { companyId, code: 'PANT40', name: 'Pantoprazole 40mg' } });
   itemId = item.id;
   // R-01 expires first, so FEFO would pick it if it were not recalled
@@ -51,6 +56,10 @@ beforeAll(async () => {
 
   token = (await request(app).post('/api/v1/auth/login').send({ email: manager.email, password: PASSWORD })).body.token;
   viewerToken = (await request(app).post('/api/v1/auth/login').send({ email: viewer.email, password: PASSWORD })).body.token;
+  staffToken = (await request(app).post('/api/v1/auth/login').send({ email: counter.email, password: PASSWORD })).body.token;
+
+  // Before the recall: the S02 counter gives 5 units of R-01 to a customer (20 → 15)
+  await request(app).post('/api/v1/issues').set({ Authorization: `Bearer ${staffToken}` }).send({ siteId: s02Id, itemId, quantity: 5 });
 
   // Before the recall: 30 units of R-01 leave the warehouse for S01 (on the van)
   const t = await request(app)
@@ -62,6 +71,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await prisma.recallBlock.deleteMany({ where: { companyId } });
   await prisma.issueLine.deleteMany({ where: { issue: { companyId } } });
   await prisma.issue.deleteMany({ where: { companyId } });
   await prisma.transferLine.deleteMany({ where: { transfer: { companyId } } });
@@ -100,11 +110,15 @@ describe('Batch recall', () => {
       .send({ batchNumber: 'R-01', reason: 'Supplier recall notice' });
     expect(res.status).toBe(201);
     expect(res.body.atSites).toEqual([
-      { siteId: s02Id, site: 'S02', quantity: 20 },
+      { siteId: s02Id, site: 'S02', quantity: 15 },
       { siteId: whId, site: 'WH', quantity: 70 },
     ]);
     expect(res.body.inTransit).toEqual([{ from: 'WH', to: 'S01', quantity: 30 }]);
-    expect(res.body.total).toBe(120);
+    expect(res.body.total).toBe(115);
+    // The customer issue made before the recall is listed, so the store can follow up
+    expect(res.body.customerIssues).toEqual([
+      expect.objectContaining({ site: 'S02', quantity: 5, issuedBy: 'Counter Staff', patientMissing: false }),
+    ]);
   });
 
   it('the same batch cannot be recalled twice', async () => {
@@ -122,10 +136,18 @@ describe('Batch recall', () => {
     expect(atS01).toBe(0);
   });
 
-  it('the counter cannot issue the recalled batch', async () => {
+  it('the counter cannot issue the recalled batch, and the attempt is logged', async () => {
     // S02 holds only R-01, so nothing can be issued there
-    const blocked = await request(app).post('/api/v1/issues').set(auth()).send({ siteId: s02Id, itemId, quantity: 1 });
+    const blocked = await request(app)
+      .post('/api/v1/issues')
+      .set({ Authorization: `Bearer ${staffToken}` })
+      .send({ siteId: s02Id, itemId, quantity: 2 });
     expect(blocked.status).toBe(409);
+    expect(blocked.body.error).toContain('recalled');
+    const log = await prisma.recallBlock.findMany({ where: { batchId: recalledId, action: 'ISSUE' }, include: { staff: true } });
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ siteId: s02Id, quantity: 2 });
+    expect(log[0].staff.name).toBe('Counter Staff');
     // At WH, FEFO skips R-01 (earlier expiry) and takes R-02
     const ok = await request(app).post('/api/v1/issues').set(auth()).send({ siteId: whId, itemId, quantity: 10 });
     expect(ok.status).toBe(201);
@@ -156,5 +178,47 @@ describe('Batch recall', () => {
     expect(res.body).toHaveLength(1);
     expect(res.body[0]).toMatchObject({ batchNumber: 'R-01', itemName: 'Pantoprazole 40mg', reason: 'Supplier recall notice' });
     expect(res.body[0].atSites.map((s: { site: string }) => s.site)).toEqual(['S02', 'WH']);
+  });
+
+  it('counter staff cannot return the transfer from the van', async () => {
+    const res = await request(app)
+      .post(`/api/v1/transfers/${vanTransferId}/return`)
+      .set({ Authorization: `Bearer ${staffToken}` });
+    expect(res.status).toBe(403);
+  });
+
+  it('a manager returns the recalled stock on the van to the warehouse; who and when are saved', async () => {
+    const res = await request(app).post(`/api/v1/transfers/${vanTransferId}/return`).set(auth());
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('RETURNED');
+    const t = await prisma.transfer.findUniqueOrThrow({ where: { id: vanTransferId }, include: { returnedBy: true } });
+    expect(t.returnedBy?.name).toBe('Manager');
+    expect(t.returnedAt).toBeInstanceOf(Date);
+    // Nothing on the van any more; the 30 units are back at WH (still recalled)
+    const list = await request(app).get('/api/v1/recalls').set(auth());
+    expect(list.body[0].inTransit).toEqual([]);
+    expect(list.body[0].atSites).toContainEqual({ siteId: whId, site: 'WH', quantity: 100 });
+    // It cannot be returned twice
+    const again = await request(app).post(`/api/v1/transfers/${vanTransferId}/return`).set(auth());
+    expect(again.status).toBe(409);
+  });
+
+  it('a transfer without a recalled batch cannot be returned', async () => {
+    const t = await request(app)
+      .post('/api/v1/transfers')
+      .set(auth())
+      .send({ fromSiteId: whId, toSiteId: s01Id, lines: [{ batchId: goodId, quantity: 1 }] });
+    await request(app).post(`/api/v1/transfers/${t.body.id}/dispatch`).set(auth());
+    const res = await request(app).post(`/api/v1/transfers/${t.body.id}/return`).set(auth());
+    expect(res.status).toBe(409);
+  });
+
+  it('the recall list shows every blocked attempt with who, where and what', async () => {
+    const res = await request(app).get('/api/v1/recalls').set(auth());
+    const actions = res.body[0].blockedAttempts.map((b: { action: string }) => b.action).sort();
+    expect(actions).toEqual(['DISPATCH', 'ISSUE', 'RECEIVE', 'TRANSFER']);
+    expect(res.body[0].blockedAttempts).toContainEqual(
+      expect.objectContaining({ action: 'ISSUE', site: 'S02', staff: 'Counter Staff', role: 'STORE_STAFF', quantity: 2 }),
+    );
   });
 });

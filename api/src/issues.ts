@@ -4,6 +4,7 @@ import { prisma } from './prisma.js';
 import { requireAuth, type AuthUser } from './auth.js';
 import { emitToCompany } from './realtime.js';
 import { pickFefo, ShortfallError } from './fefo.js';
+import { logBlocked } from './recalls.js';
 
 export const issuesRouter = Router();
 issuesRouter.use(requireAuth);
@@ -25,6 +26,8 @@ const createSchema = z
     prescriberName: z.string().trim().min(2).optional(),
     prescriberRegNo: z.string().trim().min(2).optional(),
     prescriptionDate: dateText.optional(),
+    patientName: z.string().trim().min(2).optional(),
+    patientAddress: z.string().trim().min(5).optional(),
   })
   .refine((b) => Boolean(b.itemId ?? b.productId));
 
@@ -38,6 +41,7 @@ class NotEnoughError extends Error {
 type IssueRow = {
   id: string; siteId: string; quantity: number; createdAt: Date;
   prescriberName: string | null; prescriberRegNo: string | null; prescriptionDate: Date | null;
+  patientName: string | null; patientAddress: string | null;
   site: { code: string }; item: { id: string; name: string; scheduleH: boolean }; issuedBy: { name: string; role: string };
   lines: { batchId: string; quantity: number; batch: { batchNumber: string; expiry: Date } }[];
 };
@@ -63,6 +67,9 @@ function toView(i: IssueRow) {
     prescriberName: i.prescriberName,
     prescriberRegNo: i.prescriberRegNo,
     prescriptionDate: i.prescriptionDate,
+    patientName: i.patientName,
+    patientAddress: i.patientAddress,
+    patientMissing: i.item.scheduleH && (!i.patientName || !i.patientAddress),
     createdAt: i.createdAt,
     lines: i.lines.map((l) => ({ batchId: l.batchId, batchNumber: l.batch.batchNumber, expiry: l.batch.expiry, quantity: l.quantity })),
   };
@@ -106,8 +113,8 @@ issuesRouter.post('/', async (req, res) => {
       res.status(403).json({ error: 'Only a Pharmacist can issue a Schedule H item' });
       return;
     }
-    if (!body.prescriberName || !body.prescriberRegNo || !body.prescriptionDate) {
-      res.status(400).json({ error: 'Schedule H: prescriber name, registration number and prescription date are required' });
+    if (!body.prescriberName || !body.prescriberRegNo || !body.prescriptionDate || !body.patientName || !body.patientAddress) {
+      res.status(400).json({ error: 'Schedule H: patient name and address, prescriber name, registration number and prescription date are required' });
       return;
     }
     prescriptionDate = new Date(`${body.prescriptionDate}T00:00:00Z`);
@@ -141,6 +148,8 @@ issuesRouter.post('/', async (req, res) => {
           prescriberName: item.scheduleH ? body.prescriberName : null,
           prescriberRegNo: item.scheduleH ? body.prescriberRegNo : null,
           prescriptionDate,
+          patientName: item.scheduleH ? body.patientName : null,
+          patientAddress: item.scheduleH ? body.patientAddress : null,
           lines: { create: lines },
         },
       });
@@ -161,6 +170,22 @@ issuesRouter.post('/', async (req, res) => {
     });
   } catch (e) {
     if (e instanceof NotEnoughError) {
+      // Was recalled stock on the shelf? Then this was an attempt to issue a recalled batch: log it.
+      const recalled = await prisma.stockMovement.groupBy({
+        by: ['batchId'],
+        where: { companyId: user.companyId, siteId: site.id, batch: { itemId: item.id, recalledAt: { not: null } } },
+        _sum: { quantity: true },
+      });
+      const held = recalled.filter((r) => (r._sum.quantity ?? 0) > 0);
+      if (held.length > 0) {
+        await logBlocked(user.companyId, user.staffId, site.id, 'ISSUE', held.map((r) => ({ batchId: r.batchId, quantity: body.quantity })));
+        res.status(409).json({
+          error: `Not enough usable stock of ${item.name} at ${site.code}: a batch on the shelf is recalled. This attempt has been logged.`,
+          requested: body.quantity,
+          available: e.available,
+        });
+        return;
+      }
       res.status(409).json({
         error: `Not enough usable stock of ${item.name} at ${site.code} (expired batches are never issued)`,
         requested: body.quantity,
@@ -188,6 +213,8 @@ issuesRouter.get('/', async (req, res) => {
       companyId: user.companyId,
       ...(typeof q.siteId === 'string' && q.siteId ? { siteId: q.siteId } : {}),
       ...(q.scheduleH === 'true' ? { item: { scheduleH: true } } : {}),
+      // missingPatient=true → Schedule H entries without patient details (made before they were required)
+      ...(q.missingPatient === 'true' ? { item: { scheduleH: true }, OR: [{ patientName: null }, { patientAddress: null }] } : {}),
       ...(from || to ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
     },
     include,

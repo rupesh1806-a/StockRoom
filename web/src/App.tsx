@@ -115,7 +115,7 @@ function MainApp({ token, onLogout }: { token: string; onLogout: () => void }) {
       )}
       {page === 'Receiving' && <ReceivingPage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
       {page === 'Issue' && <IssuePage token={token} role={role} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
-      {page === 'Transfers' && <TransfersPage token={token} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
+      {page === 'Transfers' && <TransfersPage token={token} role={role} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
       {page === 'Counts' && <CountsPage token={token} role={role} sites={sites} stockVersion={stockVersion} onLogout={onLogout} />}
       {page === 'Recalls' && <RecallsPage token={token} role={role} stockVersion={stockVersion} onLogout={onLogout} />}
       {page === 'Near expiry' && (
