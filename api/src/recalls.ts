@@ -10,14 +10,24 @@ import { emitToCompany } from './realtime.js';
 export const recallsRouter = Router();
 recallsRouter.use(requireAuth);
 
-// Who can recall a batch
-const CAN_RECALL = ['ADMIN', 'WAREHOUSE_MANAGER', 'PHARMACIST'];
+// Who can recall a batch (also who can return recalled stock from the van)
+export const CAN_RECALL = ['ADMIN', 'WAREHOUSE_MANAGER', 'PHARMACIST'];
 
 const recallSchema = z.object({
   batchNumber: z.string().trim().min(1),
   itemId: z.string().min(1).optional(), // needed only if two medicines share the batch number
   reason: z.string().trim().min(3),
 });
+
+// Save a blocked attempt to move a recalled batch (who, where, when). Called after the request was refused.
+export async function logBlocked(
+  companyId: string, staffId: string, siteId: string, action: string, lines: { batchId: string; quantity: number }[],
+) {
+  if (lines.length === 0) return;
+  await prisma.recallBlock.createMany({
+    data: lines.map((l) => ({ companyId, staffId, siteId, action, batchId: l.batchId, quantity: l.quantity })),
+  });
+}
 
 // Where one batch is now: stock per site (warehouse and stores) and stock on the van
 async function whereIs(companyId: string, batchId: string) {
@@ -43,7 +53,37 @@ async function whereIs(companyId: string, batchId: string) {
     quantity: l.quantity,
   }));
   const total = atSites.reduce((s, a) => s + a.quantity, 0) + inTransit.reduce((s, t) => s + t.quantity, 0);
-  return { atSites, inTransit, total };
+
+  // Stock already given out at the counter, so stores can follow up with the customer.
+  // Only real issues are here: after the recall, issuing is blocked and nothing is saved.
+  const issued = await prisma.issueLine.findMany({
+    where: { batchId, issue: { companyId } },
+    include: { issue: { include: { site: { select: { code: true } }, issuedBy: { select: { name: true } }, item: { select: { scheduleH: true } } } } },
+    orderBy: { issue: { createdAt: 'desc' } },
+  });
+  const customerIssues = issued.map((l) => ({
+    issueId: l.issue.id,
+    site: l.issue.site.code,
+    date: l.issue.createdAt,
+    quantity: l.quantity,
+    issuedBy: l.issue.issuedBy.name,
+    patientName: l.issue.patientName,
+    patientAddress: l.issue.patientAddress,
+    prescriberName: l.issue.prescriberName,
+    prescriberRegNo: l.issue.prescriberRegNo,
+    // Schedule H entry made before patient details were required: flagged for the pharmacist's review
+    patientMissing: l.issue.item.scheduleH && (!l.issue.patientName || !l.issue.patientAddress),
+  }));
+  // Blocked attempts after the recall: who tried, where, when
+  const blocks = await prisma.recallBlock.findMany({
+    where: { companyId, batchId },
+    include: { site: { select: { code: true } }, staff: { select: { name: true, role: true } } },
+    orderBy: { createdAt: 'desc' },
+  });
+  const blockedAttempts = blocks.map((b) => ({
+    action: b.action, site: b.site.code, quantity: b.quantity, staff: b.staff.name, role: b.staff.role, date: b.createdAt,
+  }));
+  return { atSites, inTransit, total, customerIssues, blockedAttempts };
 }
 
 // POST /api/v1/recalls  → recall a batch by its batch number

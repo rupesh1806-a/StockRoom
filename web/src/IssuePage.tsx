@@ -19,6 +19,9 @@ export default function IssuePage({ token, role, sites, stockVersion, onLogout }
   const [prescriberName, setPrescriberName] = useState('');
   const [prescriberRegNo, setPrescriberRegNo] = useState('');
   const [prescriptionDate, setPrescriptionDate] = useState('');
+  const [patientName, setPatientName] = useState('');
+  const [patientAddress, setPatientAddress] = useState('');
+  const [onlyMissing, setOnlyMissing] = useState(false); // Schedule H entries without patient details
   const [list, setList] = useState<Issue[]>([]);
   const [onlyH, setOnlyH] = useState(false);
   const [from, setFrom] = useState('');
@@ -33,19 +36,20 @@ export default function IssuePage({ token, role, sites, stockVersion, onLogout }
   }
 
   useEffect(() => {
-    getIssues(token, onlyH, from, to).then(setList).catch(fail);
+    getIssues(token, onlyH, from, to, onlyMissing).then(setList).catch(fail);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, stockVersion, reload, onlyH, from, to]);
+  }, [token, stockVersion, reload, onlyH, from, to, onlyMissing]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!siteId || !item || !(Number(qty) > 0)) { setError('Choose a site, a medicine and a quantity'); return; }
     try {
       const done = await createIssue(token, siteId, item.id, Number(qty),
-        item.scheduleH ? { prescriberName, prescriberRegNo, prescriptionDate } : undefined);
+        item.scheduleH ? { prescriberName, prescriberRegNo, prescriptionDate, patientName, patientAddress } : undefined);
       setMessage(`Issued ${done.quantity} of ${done.itemName} from batch ${done.lines.map((l) => l.batchNumber).join(', ')}`);
       setError('');
       setItem(null); setQty(''); setPrescriberName(''); setPrescriberRegNo(''); setPrescriptionDate('');
+      setPatientName(''); setPatientAddress('');
       setReload((n) => n + 1);
     } catch (err) { fail(err as Error); }
   }
@@ -81,9 +85,15 @@ export default function IssuePage({ token, role, sites, stockVersion, onLogout }
           <>
             <p className="wide muted small"><span className="badge-h">Sch H</span>{' '}
               {canIssueScheduleH(role)
-                ? 'Pharmacist only. Enter the prescription details.'
+                ? 'Pharmacist only. Enter the patient and prescription details.'
                 : 'Only a Pharmacist can issue this medicine. Ask the pharmacist on duty.'}
             </p>
+            <label>Patient name
+              <input className="input" value={patientName} onChange={(e) => setPatientName(e.target.value)} />
+            </label>
+            <label className="wide">Patient address
+              <input className="input" value={patientAddress} onChange={(e) => setPatientAddress(e.target.value)} />
+            </label>
             <label>Prescriber name
               <input className="input" value={prescriberName} onChange={(e) => setPrescriberName(e.target.value)} />
             </label>
@@ -105,13 +115,14 @@ export default function IssuePage({ token, role, sites, stockVersion, onLogout }
       <div className="card">
         <div className="form-grid">
           <label className="check"><input type="checkbox" checked={onlyH} onChange={(e) => setOnlyH(e.target.checked)} /> Schedule H register only</label>
+          <label className="check"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> Missing patient details (for review)</label>
           <label>From <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
           <label>To <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         </div>
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>Date</th><th>Site</th><th>Medicine</th><th>Batch</th><th>Qty</th><th>Issued by</th><th>Prescriber</th><th>Reg. no.</th><th>Rx date</th></tr>
+              <tr><th>Date</th><th>Site</th><th>Medicine</th><th>Batch</th><th>Qty</th><th>Issued by</th><th>Patient</th><th>Prescriber</th><th>Reg. no.</th><th>Rx date</th></tr>
             </thead>
             <tbody>
               {list.map((i) => (
@@ -122,6 +133,11 @@ export default function IssuePage({ token, role, sites, stockVersion, onLogout }
                   <td className="code">{i.lines.map((l) => <div key={l.batchId}>{l.batchNumber} × {l.quantity}</div>)}</td>
                   <td>{i.quantity}</td>
                   <td>{i.issuedBy}</td>
+                  <td>
+                    {i.patientMissing
+                      ? <span className="status rejected">Patient details missing</span>
+                      : i.patientName ? <>{i.patientName}<div className="muted small">{i.patientAddress}</div></> : '-'}
+                  </td>
                   <td>{i.prescriberName ?? '-'}</td>
                   <td>{i.prescriberRegNo ?? '-'}</td>
                   <td>{i.prescriptionDate ? formatDate(i.prescriptionDate) : '-'}</td>

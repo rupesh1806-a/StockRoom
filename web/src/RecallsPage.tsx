@@ -105,6 +105,61 @@ export default function RecallsPage({ token, role, stockVersion, onLogout }: Pro
           {recalls.length === 0 && <p className="empty">No recalled batches</p>}
         </div>
       </div>
+
+      {/* For each recalled batch: customers who already got it, and blocked attempts since the recall */}
+      {recalls.map((r) => (
+        <div className="card" key={`detail-${r.batchId}`}>
+          <h3>{r.itemName} · {r.batchNumber}</h3>
+
+          <p className="muted">Already issued to customers (before the recall), for the stores to follow up</p>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Date</th><th>Store</th><th>Qty</th><th>Issued by</th><th>Patient</th><th>Prescriber</th></tr>
+              </thead>
+              <tbody>
+                {r.customerIssues.map((c) => (
+                  <tr key={c.issueId}>
+                    <td>{date(c.date)}</td>
+                    <td>{c.site}</td>
+                    <td>{c.quantity}</td>
+                    <td>{c.issuedBy}</td>
+                    <td>
+                      {c.patientMissing
+                        ? <span className="status rejected">Patient details missing</span>
+                        : c.patientName ? <>{c.patientName}<div className="muted small">{c.patientAddress}</div></> : '-'}
+                    </td>
+                    <td>{c.prescriberName ? `${c.prescriberName} (${c.prescriberRegNo})` : '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {r.customerIssues.length === 0 && <p className="empty">None issued to customers</p>}
+          </div>
+
+          <p className="muted">Blocked attempts after the recall</p>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Date and time</th><th>Site</th><th>Tried to</th><th>Qty</th><th>Staff</th><th>Role</th></tr>
+              </thead>
+              <tbody>
+                {r.blockedAttempts.map((b, i) => (
+                  <tr key={i}>
+                    <td>{new Date(b.date).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td>
+                    <td>{b.site}</td>
+                    <td>{b.action.toLowerCase()}</td>
+                    <td>{b.quantity}</td>
+                    <td>{b.staff}</td>
+                    <td>{b.role.replace('_', ' ').toLowerCase()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {r.blockedAttempts.length === 0 && <p className="empty">No blocked attempts</p>}
+          </div>
+        </div>
+      ))}
     </>
   );
 }

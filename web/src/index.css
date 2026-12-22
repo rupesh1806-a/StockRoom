@@ -791,6 +791,12 @@ tbody tr:hover td {
   color: var(--danger);
 }
 
+/* Recalled stock sent back from the van */
+.status.returned {
+  background: #efeaf8;
+  color: #5b3d99;
+}
+
 /* Dashboard cards are buttons */
 .stats-3 {
   grid-template-columns: repeat(3, 1fr);

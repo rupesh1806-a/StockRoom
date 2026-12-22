@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
 import { requireAuth, type AuthUser } from './auth.js';
+import { logBlocked } from './recalls.js';
 import { emitToCompany } from './realtime.js';
 
 // ---------- Purchase orders ----------
@@ -129,7 +130,11 @@ const receiptSchema = z.object({
 });
 
 class OverReceiptError extends Error {}
-class RecalledError extends Error {}
+class RecalledError extends Error {
+  constructor(public batchId: string) {
+    super('Batch recalled');
+  }
+}
 
 // POST /api/v1/receipts
 receiptsRouter.post('/', async (req, res) => {
@@ -168,7 +173,7 @@ receiptsRouter.post('/', async (req, res) => {
         create: { itemId: line.itemId, batchNumber, expiry },
       });
       // A recalled batch cannot be taken into stock again
-      if (batch.recalledAt) throw new RecalledError();
+      if (batch.recalledAt) throw new RecalledError(batch.id);
 
       // Ledger: stock goes up only through a RECEIPT movement
       await tx.stockMovement.create({
@@ -207,6 +212,7 @@ receiptsRouter.post('/', async (req, res) => {
       return;
     }
     if (e instanceof RecalledError) {
+      await logBlocked(user.companyId, user.staffId, line.po.siteId, 'RECEIPT', [{ batchId: e.batchId, quantity }]);
       res.status(409).json({ error: `Batch ${batchNumber} is recalled and cannot be received` });
       return;
     }

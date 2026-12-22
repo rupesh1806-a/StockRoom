@@ -5,6 +5,7 @@ import { prisma } from './prisma.js';
 import { requireAuth, type AuthUser } from './auth.js';
 import { emitToCompany } from './realtime.js';
 import { pickFefo, isExpired, ShortfallError } from './fefo.js';
+import { CAN_RECALL, logBlocked } from './recalls.js';
 
 export const transfersRouter = Router();
 transfersRouter.use(requireAuth);
@@ -36,6 +37,7 @@ function toView(t: TransferWithLines) {
     status: t.status,
     dispatchedAt: t.dispatchedAt,
     receivedAt: t.receivedAt,
+    returnedAt: t.returnedAt,
     lines: t.lines.map((l) => ({ id: l.id, batchId: l.batchId, quantity: l.quantity })),
     inTransit: t.status === 'DISPATCHED' ? total : 0,
   };
@@ -46,7 +48,7 @@ class StepError extends Error {}
 class StockError extends Error {}
 class ExpiredError extends Error {}
 class RecalledError extends Error {
-  constructor(public batchNumber: string) {
+  constructor(public batchNumber: string, public batchId: string) {
     super('Batch recalled');
   }
 }
@@ -101,6 +103,7 @@ transfersRouter.post('/', async (req, res) => {
         return;
       }
       if (batch.recalledAt) {
+        await logBlocked(user.companyId, user.staffId, fromSiteId, 'TRANSFER', [{ batchId: batch.id, quantity: line.quantity }]);
         res.status(409).json({ error: `Batch ${batch.batchNumber} is recalled and cannot be transferred` });
         return;
       }
@@ -197,7 +200,7 @@ transfersRouter.post('/:id/dispatch', async (req, res) => {
       if (lineBatches.some((b) => isExpired(b.expiry))) throw new ExpiredError();
       // A recalled batch can never leave either
       const recalled = lineBatches.find((b) => b.recalledAt);
-      if (recalled) throw new RecalledError(recalled.batchNumber);
+      if (recalled) throw new RecalledError(recalled.batchNumber, recalled.id);
 
       // How much of each batch we need (a batch can be on more than one line)
       const needed = new Map<string, number>();
@@ -234,6 +237,7 @@ transfersRouter.post('/:id/dispatch', async (req, res) => {
       return;
     }
     if (e instanceof RecalledError) {
+      await logBlocked(user.companyId, user.staffId, transfer.fromSiteId, 'DISPATCH', transfer.lines.filter((l) => l.batchId === e.batchId));
       res.status(409).json({ error: `Cannot dispatch: batch ${e.batchNumber} is recalled` });
       return;
     }
@@ -273,7 +277,7 @@ transfersRouter.post('/:id/receive', async (req, res) => {
       const recalled = await tx.batch.findFirst({
         where: { id: { in: transfer.lines.map((l) => l.batchId) }, recalledAt: { not: null } },
       });
-      if (recalled) throw new RecalledError(recalled.batchNumber);
+      if (recalled) throw new RecalledError(recalled.batchNumber, recalled.id);
 
       // Ledger: stock enters the destination site
       await tx.stockMovement.createMany({
@@ -291,6 +295,7 @@ transfersRouter.post('/:id/receive', async (req, res) => {
   } catch (e) {
     if (e instanceof StepError) return sendStepError(res, transfer.id, 'receive');
     if (e instanceof RecalledError) {
+      await logBlocked(user.companyId, user.staffId, transfer.toSiteId, 'RECEIVE', transfer.lines.filter((l) => l.batchId === e.batchId));
       res.status(409).json({ error: `Cannot receive: batch ${e.batchNumber} is recalled. Keep it aside for return.` });
       return;
     }
@@ -300,5 +305,56 @@ transfersRouter.post('/:id/receive', async (req, res) => {
   // Tell every open screen of this company that stock changed
   emitToCompany(user.companyId, 'stock:changed', { type: 'TRANSFER_IN', transferId: transfer.id });
 
+  res.json(toView((await findTransfer(transfer.id, user.companyId))!));
+});
+// POST /api/v1/transfers/:id/return  → DISPATCHED to RETURNED: recalled stock on the van goes back
+// to the site it came from. Only the roles that can recall may do this. Who and when are saved.
+transfersRouter.post('/:id/return', async (req, res) => {
+  const user = res.locals.user as AuthUser;
+  if (!CAN_RECALL.includes(user.role)) {
+    res.status(403).json({ error: 'Your role cannot return a transfer' });
+    return;
+  }
+  const transfer = await findTransfer(req.params.id, user.companyId);
+  if (!transfer) {
+    res.status(404).json({ error: 'Transfer not found' });
+    return;
+  }
+  const recalled = await prisma.batch.count({
+    where: { id: { in: transfer.lines.map((l) => l.batchId) }, recalledAt: { not: null } },
+  });
+  if (recalled === 0) {
+    res.status(409).json({ error: 'Only a transfer with a recalled batch can be returned' });
+    return;
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      // Only a transfer that is on the van can be returned (never twice)
+      const changed = await tx.transfer.updateMany({
+        where: { id: transfer.id, status: 'DISPATCHED' },
+        data: { status: 'RETURNED', returnedAt: new Date(), returnedById: user.staffId },
+      });
+      if (changed.count === 0) throw new StepError();
+
+      // Ledger: the stock is back at the source site (still recalled, so still blocked there)
+      await tx.stockMovement.createMany({
+        data: transfer.lines.map((l) => ({
+          companyId: user.companyId,
+          siteId: transfer.fromSiteId,
+          batchId: l.batchId,
+          type: 'TRANSFER_IN' as const,
+          quantity: l.quantity,
+          actorId: user.staffId,
+          reason: `Returned transfer ${transfer.id} (recall)`,
+        })),
+      });
+    });
+  } catch (e) {
+    if (e instanceof StepError) return sendStepError(res, transfer.id, 'return');
+    throw e;
+  }
+
+  emitToCompany(user.companyId, 'stock:changed', { type: 'TRANSFER_RETURN', transferId: transfer.id });
   res.json(toView((await findTransfer(transfer.id, user.companyId))!));
 });

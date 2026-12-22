@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createTransfer, getTransfers, transferStep, type Item, type Site, type Transfer } from './api';
+import { canRecall, type Role } from './roles';
 import ItemPicker from './ItemPicker';
 
-type Props = { token: string; sites: Site[]; stockVersion: number; onLogout: () => void };
+type Props = { token: string; role: Role | null; sites: Site[]; stockVersion: number; onLogout: () => void };
 
 // Transfers between sites: create (batches picked by FEFO), dispatch, receive
-export default function TransfersPage({ token, sites, stockVersion, onLogout }: Props) {
+export default function TransfersPage({ token, role, sites, stockVersion, onLogout }: Props) {
   const [list, setList] = useState<Transfer[]>([]);
   const [fromSiteId, setFromSiteId] = useState('');
   const [toSiteId, setToSiteId] = useState('');
@@ -40,10 +41,14 @@ export default function TransfersPage({ token, sites, stockVersion, onLogout }: 
     } catch (err) { fail(err as Error); }
   }
 
-  async function step(id: string, s: 'dispatch' | 'receive') {
+  async function step(id: string, s: 'dispatch' | 'receive' | 'return') {
     try {
       await transferStep(token, id, s);
-      setMessage(s === 'dispatch' ? 'Dispatched: stock is now in transit' : 'Received: stock added to the store');
+      setMessage({
+        dispatch: 'Dispatched: stock is now in transit',
+        receive: 'Received: stock added to the store',
+        return: 'Returned: the recalled stock is back at the sending site',
+      }[s]);
       setError('');
       setReload((n) => n + 1);
     } catch (err) { fail(err as Error); }
@@ -100,6 +105,10 @@ export default function TransfersPage({ token, sites, stockVersion, onLogout }: 
                   <td>
                     {t.status === 'DRAFT' && <button className="btn btn-small" onClick={() => step(t.id, 'dispatch')}>Dispatch</button>}
                     {t.status === 'DISPATCHED' && <button className="btn btn-small" onClick={() => step(t.id, 'receive')}>Receive</button>}
+                    {/* Recalled stock on the van goes back to the sending site (recall roles only) */}
+                    {t.status === 'DISPATCHED' && canRecall(role) && (
+                      <button className="btn btn-small btn-light" onClick={() => step(t.id, 'return')}>Return to sender</button>
+                    )}
                   </td>
                 </tr>
               ))}

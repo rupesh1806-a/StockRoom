@@ -75,7 +75,10 @@ afterAll(async () => {
 const issue = (role: string, body: object) =>
   request(app).post('/api/v1/issues').set('Authorization', `Bearer ${token[role]}`).send(body);
 
-const prescription = { prescriberName: 'Dr. A. Joshi', prescriberRegNo: 'MMC-12345', prescriptionDate: '2026-12-01' };
+const prescription = {
+  prescriberName: 'Dr. A. Joshi', prescriberRegNo: 'MMC-12345', prescriptionDate: '2026-12-01',
+  patientName: 'R. Kale', patientAddress: '12 College Road, Nashik',
+};
 
 async function stockOf(batchId: string) {
   const s = await prisma.stockMovement.aggregate({ where: { companyId, siteId: storeId, batchId }, _sum: { quantity: true } });
@@ -118,6 +121,13 @@ describe('Issues (BRD 5.1, R28, R29, R31-R33)', () => {
     expect(future.status).toBe(400);
   });
 
+  it('a Schedule H issue needs the patient name and address (register)', async () => {
+    const { patientName: _n, patientAddress: _a, ...noPatient } = prescription;
+    const res = await issue('PHARMACIST', { siteId: storeId, itemId: amoxId, quantity: 1, ...noPatient });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('patient');
+  });
+
   it('a Pharmacist issues Schedule H with the prescription, and it shows in the register (R33)', async () => {
     const res = await issue('PHARMACIST', { siteId: storeId, itemId: amoxId, quantity: 2, ...prescription });
     expect(res.status).toBe(201);
@@ -128,7 +138,24 @@ describe('Issues (BRD 5.1, R28, R29, R31-R33)', () => {
       .set('Authorization', `Bearer ${token.VIEWER}`);
     expect(reg.status).toBe(200);
     expect(reg.body).toHaveLength(1);
-    expect(reg.body[0]).toMatchObject({ itemName: 'Amox 500', quantity: 2, prescriberName: 'Dr. A. Joshi' });
+    expect(reg.body[0]).toMatchObject({
+      itemName: 'Amox 500', quantity: 2, prescriberName: 'Dr. A. Joshi',
+      patientName: 'R. Kale', patientAddress: '12 College Road, Nashik', patientMissing: false,
+    });
+  });
+
+  it('older Schedule H entries without patient details are listed for review', async () => {
+    // An entry made before patient details were required
+    const pharmacist = await prisma.staff.findFirstOrThrow({ where: { companyId, role: 'PHARMACIST' } });
+    await prisma.issue.create({
+      data: { companyId, siteId: storeId, itemId: amoxId, quantity: 1, issuedById: pharmacist.id, prescriberName: 'Dr. Old', prescriberRegNo: 'MMC-1' },
+    });
+    const res = await request(app)
+      .get('/api/v1/issues?missingPatient=true')
+      .set('Authorization', `Bearer ${token.VIEWER}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0]).toMatchObject({ prescriberName: 'Dr. Old', patientMissing: true });
   });
 
   it('refuses more than the usable stock (expired stock does not count)', async () => {

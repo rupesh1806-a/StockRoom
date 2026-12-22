@@ -128,7 +128,7 @@ export function getNearExpiry(token: string, siteId: string): Promise<{ days: nu
 
 // ---------- Transfers ----------
 export type Transfer = {
-  id: string; fromSiteId: string; toSiteId: string; status: 'DRAFT' | 'DISPATCHED' | 'RECEIVED';
+  id: string; fromSiteId: string; toSiteId: string; status: 'DRAFT' | 'DISPATCHED' | 'RECEIVED' | 'RETURNED';
   createdAt: string; inTransit: number;
   lines: { id: string; batchId: string; quantity: number; name?: string }[];
 };
@@ -138,7 +138,7 @@ export function getTransfers(token: string): Promise<Transfer[]> {
 export function createTransfer(token: string, fromSiteId: string, toSiteId: string, itemId: string, quantity: number) {
   return postJson<Transfer>(token, '/api/v1/transfers', { fromSiteId, toSiteId, lines: [{ itemId, quantity }] });
 }
-export function transferStep(token: string, id: string, step: 'dispatch' | 'receive') {
+export function transferStep(token: string, id: string, step: 'dispatch' | 'receive' | 'return') {
   return postJson<Transfer>(token, `/api/v1/transfers/${id}/${step}`, {});
 }
 
@@ -182,11 +182,14 @@ export type Issue = {
   id: string; siteId: string; site: string; itemId: string; itemName: string; scheduleH: boolean;
   quantity: number; issuedBy: string; issuedByRole: string; createdAt: string;
   prescriberName: string | null; prescriberRegNo: string | null; prescriptionDate: string | null;
+  patientName: string | null; patientAddress: string | null; patientMissing: boolean;
   lines: { batchId: string; batchNumber: string; expiry: string; quantity: number }[];
 };
-export type Prescription = { prescriberName: string; prescriberRegNo: string; prescriptionDate: string };
-export function getIssues(token: string, scheduleHOnly: boolean, from: string, to: string): Promise<Issue[]> {
-  const q = new URLSearchParams({ ...(scheduleHOnly ? { scheduleH: 'true' } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) });
+export type Prescription = {
+  prescriberName: string; prescriberRegNo: string; prescriptionDate: string; patientName: string; patientAddress: string;
+};
+export function getIssues(token: string, scheduleHOnly: boolean, from: string, to: string, missingPatient = false): Promise<Issue[]> {
+  const q = new URLSearchParams({ ...(scheduleHOnly ? { scheduleH: 'true' } : {}), ...(missingPatient ? { missingPatient: 'true' } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) });
   return getJson(token, `/api/v1/issues?${q}`);
 }
 export function createIssue(token: string, siteId: string, itemId: string, quantity: number, prescription?: Prescription) {
@@ -210,6 +213,12 @@ export type Recall = {
   atSites: { siteId: string; site: string; quantity: number }[];
   inTransit: { from: string; to: string; quantity: number }[];
   total: number;
+  customerIssues: {
+    issueId: string; site: string; date: string; quantity: number; issuedBy: string;
+    patientName: string | null; patientAddress: string | null; prescriberName: string | null; prescriberRegNo: string | null;
+    patientMissing: boolean;
+  }[];
+  blockedAttempts: { action: string; site: string; quantity: number; staff: string; role: string; date: string }[];
 };
 export function getRecalls(token: string): Promise<Recall[]> {
   return getJson(token, '/api/v1/recalls');
