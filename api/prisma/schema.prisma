@@ -144,6 +144,9 @@ model Batch {
   expiry        DateTime
   supplierName  String?
   costPerPack   Decimal?         @db.Decimal(10, 2)
+  // Recall (change request from the client): a recalled batch is blocked everywhere
+  recalledAt    DateTime?
+  recallReason  String?
   movements     StockMovement[]
   transferLines TransferLine[]
   countLines    StockCountLine[]

@@ -129,6 +129,7 @@ const receiptSchema = z.object({
 });
 
 class OverReceiptError extends Error {}
+class RecalledError extends Error {}
 
 // POST /api/v1/receipts
 receiptsRouter.post('/', async (req, res) => {
@@ -166,6 +167,8 @@ receiptsRouter.post('/', async (req, res) => {
         update: {},
         create: { itemId: line.itemId, batchNumber, expiry },
       });
+      // A recalled batch cannot be taken into stock again
+      if (batch.recalledAt) throw new RecalledError();
 
       // Ledger: stock goes up only through a RECEIPT movement
       await tx.stockMovement.create({
@@ -201,6 +204,10 @@ receiptsRouter.post('/', async (req, res) => {
         receivedQty: fresh.receivedQty,
         openQty: fresh.orderedQty - fresh.receivedQty,
       });
+      return;
+    }
+    if (e instanceof RecalledError) {
+      res.status(409).json({ error: `Batch ${batchNumber} is recalled and cannot be received` });
       return;
     }
     throw e;

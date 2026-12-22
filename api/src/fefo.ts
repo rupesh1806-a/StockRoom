@@ -21,7 +21,7 @@ export function isExpired(expiry: Date) {
 
 // FEFO = First Expiry, First Out.
 // Picks stock of one item at one site from the batches that expire first.
-// Expired batches are never picked. If one batch is not enough, it takes from the next one.
+// Expired and recalled batches are never picked. If one batch is not enough, it takes from the next one.
 // Pass `db` to run it inside a transaction (issues lock the batches first).
 export async function pickFefo(
   companyId: string,
@@ -33,7 +33,7 @@ export async function pickFefo(
   // Stock per batch at this site (only batches that are not expired)
   const groups = await db.stockMovement.groupBy({
     by: ['batchId'],
-    where: { companyId, siteId, batch: { itemId, expiry: { gte: startOfToday() } } },
+    where: { companyId, siteId, batch: { itemId, expiry: { gte: startOfToday() }, recalledAt: null } },
     _sum: { quantity: true },
   });
   const batches = await db.batch.findMany({

@@ -203,3 +203,17 @@ export function getReturns(token: string, date: string, siteId: string): Promise
   const q = new URLSearchParams({ date, ...(siteId ? { siteId } : {}) });
   return getJson(token, `/api/v1/reports/returns?${q}`);
 }
+
+// ---------- Recalls ----------
+export type Recall = {
+  batchId: string; batchNumber: string; itemName: string; expiry: string; recalledAt: string; reason: string;
+  atSites: { siteId: string; site: string; quantity: number }[];
+  inTransit: { from: string; to: string; quantity: number }[];
+  total: number;
+};
+export function getRecalls(token: string): Promise<Recall[]> {
+  return getJson(token, '/api/v1/recalls');
+}
+export function createRecall(token: string, batchNumber: string, reason: string, itemId?: string) {
+  return postJson<Recall>(token, '/api/v1/recalls', { batchNumber, reason, ...(itemId ? { itemId } : {}) });
+}

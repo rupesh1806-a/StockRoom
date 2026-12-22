@@ -10,6 +10,7 @@ import { liveRouter } from './realtime.js';
 import { countsRouter } from './counts.js';
 import { issuesRouter } from './issues.js';
 import { reportsRouter } from './reports.js';
+import { recallsRouter } from './recalls.js';
 
 export const app = express();
 app.use(cors());
@@ -30,3 +31,4 @@ app.use('/api/v1/live', liveRouter);
 app.use('/api/v1/counts', countsRouter);
 app.use('/api/v1/issues', issuesRouter);
 app.use('/api/v1/reports', reportsRouter);
+app.use('/api/v1/recalls', recallsRouter);
