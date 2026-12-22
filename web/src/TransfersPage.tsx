@@ -46,7 +46,7 @@ export default function TransfersPage({ token, role, sites, stockVersion, onLogo
       await transferStep(token, id, s);
       setMessage({
         dispatch: 'Dispatched: stock is now in transit',
-        receive: 'Received: stock added to the store',
+        receive: 'Received: stock added to the receiving site',
         return: 'Returned: the recalled stock is back at the sending site',
       }[s]);
       setError('');
@@ -101,12 +101,19 @@ export default function TransfersPage({ token, role, sites, stockVersion, onLogo
                   <td>{code(t.fromSiteId)} → {code(t.toSiteId)}</td>
                   <td>{t.lines.map((l) => <div key={l.id}>{l.name}</div>)}</td>
                   <td>{t.lines.map((l) => <div key={l.id}>{l.quantity}</div>)}</td>
-                  <td><span className={`status ${t.status.toLowerCase()}`}>{t.status}</span></td>
+                  <td>
+                    <span className={`status ${t.status.toLowerCase()}`}>{t.status}</span>
+                    {t.recallReturn && <span className="status rejected">Recall</span>}
+                    <div className="muted small">
+                      {[t.createdBy && `Created: ${t.createdBy}`, t.dispatchedBy && `Dispatched: ${t.dispatchedBy}`,
+                        t.receivedBy && `Received: ${t.receivedBy}`, t.returnedBy && `Returned: ${t.returnedBy}`].filter(Boolean).join(' · ')}
+                    </div>
+                  </td>
                   <td>
                     {t.status === 'DRAFT' && <button className="btn btn-small" onClick={() => step(t.id, 'dispatch')}>Dispatch</button>}
                     {t.status === 'DISPATCHED' && <button className="btn btn-small" onClick={() => step(t.id, 'receive')}>Receive</button>}
                     {/* Recalled stock on the van goes back to the sending site (recall roles only) */}
-                    {t.status === 'DISPATCHED' && canRecall(role) && (
+                    {t.status === 'DISPATCHED' && !t.recallReturn && canRecall(role) && (
                       <button className="btn btn-small btn-light" onClick={() => step(t.id, 'return')}>Return to sender</button>
                     )}
                   </td>

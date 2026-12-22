@@ -1,13 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { createRecall, getRecalls, type Item, type Recall } from './api';
+import { createRecall, getRecalls, sendRecalledToWarehouse, type Item, type Recall, type Site } from './api';
 import ItemPicker from './ItemPicker';
 import { canRecall, type Role } from './roles';
 
-type Props = { token: string; role: Role | null; stockVersion: number; onLogout: () => void };
+type Props = { token: string; role: Role | null; sites: Site[]; stockVersion: number; onLogout: () => void };
 
 // Batch recall: one action blocks the batch at every site, including stock on the van.
 // The list shows each site holding the batch (warehouse included) so every store knows what to pull.
-export default function RecallsPage({ token, role, stockVersion, onLogout }: Props) {
+export default function RecallsPage({ token, role, sites, stockVersion, onLogout }: Props) {
+  const warehouse = sites.find((s) => s.type === 'WAREHOUSE');
   const [recalls, setRecalls] = useState<Recall[]>([]);
   const [batchNumber, setBatchNumber] = useState('');
   const [reason, setReason] = useState('');
@@ -41,6 +42,19 @@ export default function RecallsPage({ token, role, stockVersion, onLogout }: Pro
       setReason('');
       setItem(null);
       setRecalls(await getRecalls(token));
+    } catch (err) {
+      fail(err as Error);
+    }
+  }
+
+  // A store's recalled stock goes to the warehouse as a recall transfer (then Dispatch and Receive on Transfers)
+  async function sendToWarehouse(r: Recall, siteId: string, site: string, quantity: number) {
+    if (!warehouse) return;
+    setMessage('');
+    setError('');
+    try {
+      await sendRecalledToWarehouse(token, siteId, warehouse.id, r.batchId, quantity);
+      setMessage(`Recall transfer created: ${quantity} units of ${r.batchNumber} from ${site} to ${warehouse.code}. Dispatch and receive it on the Transfers page.`);
     } catch (err) {
       fail(err as Error);
     }
@@ -93,7 +107,16 @@ export default function RecallsPage({ token, role, stockVersion, onLogout }: Pro
                   <td className="code">{r.batchNumber}</td>
                   <td>{r.reason}</td>
                   <td>
-                    {r.atSites.map((s) => <div key={s.siteId}>{s.site}: {s.quantity.toLocaleString('en-IN')}</div>)}
+                    {r.atSites.map((s) => (
+                      <div key={s.siteId} className="recall-site">
+                        {s.site}: {s.quantity.toLocaleString('en-IN')}
+                        {canRecall(role) && warehouse && s.siteId !== warehouse.id && (
+                          <button className="btn btn-small btn-light" onClick={() => sendToWarehouse(r, s.siteId, s.site, s.quantity)}>
+                            Send to warehouse
+                          </button>
+                        )}
+                      </div>
+                    ))}
                     {r.inTransit.map((t, i) => <div key={i}>On the van {t.from} → {t.to}: {t.quantity.toLocaleString('en-IN')}</div>)}
                     {r.total === 0 && <span className="muted">No stock left</span>}
                   </td>

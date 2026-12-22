@@ -68,23 +68,26 @@ model Location {
 }
 
 model Staff {
-  id                String          @id @default(uuid())
-  companyId         String
-  company           Company         @relation(fields: [companyId], references: [id])
-  siteId            String?
-  site              Site?           @relation(fields: [siteId], references: [id])
-  name              String
-  email             String
-  passwordHash      String
-  role              Role
-  isActive          Boolean         @default(true)
-  createdAt         DateTime        @default(now())
-  stockMovements    StockMovement[]
-  countsDone        StockCount[]    @relation("CountedBy")
-  countsDecided     StockCount[]    @relation("DecidedBy")
-  issuesDone        Issue[]
-  transfersReturned Transfer[]      @relation("ReturnedBy")
-  recallBlocks      RecallBlock[]
+  id                  String          @id @default(uuid())
+  companyId           String
+  company             Company         @relation(fields: [companyId], references: [id])
+  siteId              String?
+  site                Site?           @relation(fields: [siteId], references: [id])
+  name                String
+  email               String
+  passwordHash        String
+  role                Role
+  isActive            Boolean         @default(true)
+  createdAt           DateTime        @default(now())
+  stockMovements      StockMovement[]
+  countsDone          StockCount[]    @relation("CountedBy")
+  countsDecided       StockCount[]    @relation("DecidedBy")
+  issuesDone          Issue[]
+  transfersReturned   Transfer[]      @relation("ReturnedBy")
+  transfersCreated    Transfer[]      @relation("CreatedBy")
+  transfersDispatched Transfer[]      @relation("DispatchedBy")
+  transfersReceived   Transfer[]      @relation("ReceivedBy")
+  recallBlocks        RecallBlock[]
 
   @@unique([companyId, email])
 }
@@ -209,21 +212,29 @@ enum TransferStatus {
 }
 
 model Transfer {
-  id           String         @id @default(uuid())
-  companyId    String
-  company      Company        @relation(fields: [companyId], references: [id])
-  fromSiteId   String
-  fromSite     Site           @relation("TransferFrom", fields: [fromSiteId], references: [id])
-  toSiteId     String
-  toSite       Site           @relation("TransferTo", fields: [toSiteId], references: [id])
-  status       TransferStatus @default(DRAFT)
-  createdAt    DateTime       @default(now())
-  dispatchedAt DateTime?
-  receivedAt   DateTime?
-  returnedAt   DateTime?
-  returnedById String?
-  returnedBy   Staff?         @relation("ReturnedBy", fields: [returnedById], references: [id])
-  lines        TransferLine[]
+  id             String         @id @default(uuid())
+  companyId      String
+  company        Company        @relation(fields: [companyId], references: [id])
+  fromSiteId     String
+  fromSite       Site           @relation("TransferFrom", fields: [fromSiteId], references: [id])
+  toSiteId       String
+  toSite         Site           @relation("TransferTo", fields: [toSiteId], references: [id])
+  status         TransferStatus @default(DRAFT)
+  createdAt      DateTime       @default(now())
+  dispatchedAt   DateTime?
+  receivedAt     DateTime?
+  returnedAt     DateTime?
+  // Recalled stock sent from a store to the warehouse (the only move allowed for a recalled batch)
+  recallReturn   Boolean        @default(false)
+  createdById    String?
+  createdBy      Staff?         @relation("CreatedBy", fields: [createdById], references: [id])
+  dispatchedById String?
+  dispatchedBy   Staff?         @relation("DispatchedBy", fields: [dispatchedById], references: [id])
+  receivedById   String?
+  receivedBy     Staff?         @relation("ReceivedBy", fields: [receivedById], references: [id])
+  returnedById   String?
+  returnedBy     Staff?         @relation("ReturnedBy", fields: [returnedById], references: [id])
+  lines          TransferLine[]
 }
 
 model TransferLine {

@@ -221,4 +221,62 @@ describe('Batch recall', () => {
       expect.objectContaining({ action: 'ISSUE', site: 'S02', staff: 'Counter Staff', role: 'STORE_STAFF', quantity: 2 }),
     );
   });
+
+  it('counter staff cannot send recalled stock to the warehouse', async () => {
+    const res = await request(app)
+      .post('/api/v1/transfers')
+      .set({ Authorization: `Bearer ${staffToken}` })
+      .send({ fromSiteId: s02Id, toSiteId: whId, recallReturn: true, lines: [{ batchId: recalledId, quantity: 15 }] });
+    expect(res.status).toBe(403);
+  });
+
+  it('recalled stock can be sent only to the warehouse, and only a recalled batch', async () => {
+    const toStore = await request(app)
+      .post('/api/v1/transfers')
+      .set(auth())
+      .send({ fromSiteId: s02Id, toSiteId: s01Id, recallReturn: true, lines: [{ batchId: recalledId, quantity: 15 }] });
+    expect(toStore.status).toBe(400);
+    const notRecalled = await request(app)
+      .post('/api/v1/transfers')
+      .set(auth())
+      .send({ fromSiteId: whId, toSiteId: s02Id, lines: [{ batchId: goodId, quantity: 1 }] });
+    expect(notRecalled.status).toBe(201); // a normal transfer of a good batch still works
+    const wrongBatch = await request(app)
+      .post('/api/v1/transfers')
+      .set(auth())
+      .send({ fromSiteId: s02Id, toSiteId: whId, recallReturn: true, lines: [{ batchId: goodId, quantity: 1 }] });
+    expect(wrongBatch.status).toBe(409);
+  });
+
+  it('a store sends its recalled stock to the warehouse; who did each step and when is saved', async () => {
+    const created = await request(app)
+      .post('/api/v1/transfers')
+      .set(auth())
+      .send({ fromSiteId: s02Id, toSiteId: whId, recallReturn: true, lines: [{ batchId: recalledId, quantity: 15 }] });
+    expect(created.status).toBe(201);
+    expect(created.body.recallReturn).toBe(true);
+    // Counter staff cannot dispatch it
+    const staffDispatch = await request(app)
+      .post(`/api/v1/transfers/${created.body.id}/dispatch`)
+      .set({ Authorization: `Bearer ${staffToken}` });
+    expect(staffDispatch.status).toBe(403);
+    expect((await request(app).post(`/api/v1/transfers/${created.body.id}/dispatch`).set(auth())).status).toBe(200);
+    // It cannot be sent back to the store with Return to sender
+    expect((await request(app).post(`/api/v1/transfers/${created.body.id}/return`).set(auth())).status).toBe(409);
+    expect((await request(app).post(`/api/v1/transfers/${created.body.id}/receive`).set(auth())).status).toBe(200);
+
+    const t = await prisma.transfer.findUniqueOrThrow({
+      where: { id: created.body.id },
+      include: { createdBy: true, dispatchedBy: true, receivedBy: true },
+    });
+    expect([t.createdBy?.name, t.dispatchedBy?.name, t.receivedBy?.name]).toEqual(['Manager', 'Manager', 'Manager']);
+    expect(t.dispatchedAt).toBeInstanceOf(Date);
+    expect(t.receivedAt).toBeInstanceOf(Date);
+
+    // The store is empty of the recalled batch; it is all at the warehouse, still blocked
+    const list = await request(app).get('/api/v1/recalls').set(auth());
+    expect(list.body[0].atSites).toEqual([{ siteId: whId, site: 'WH', quantity: 115 }]);
+    const issue = await request(app).post('/api/v1/issues').set(auth()).send({ siteId: whId, itemId, quantity: 50 });
+    expect(issue.body.lines?.some((l: { batchId: string }) => l.batchId === recalledId) ?? false).toBe(false);
+  });
 });

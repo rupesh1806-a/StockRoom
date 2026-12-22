@@ -129,7 +129,8 @@ export function getNearExpiry(token: string, siteId: string): Promise<{ days: nu
 // ---------- Transfers ----------
 export type Transfer = {
   id: string; fromSiteId: string; toSiteId: string; status: 'DRAFT' | 'DISPATCHED' | 'RECEIVED' | 'RETURNED';
-  createdAt: string; inTransit: number;
+  createdAt: string; inTransit: number; recallReturn?: boolean;
+  createdBy?: string | null; dispatchedBy?: string | null; receivedBy?: string | null; returnedBy?: string | null;
   lines: { id: string; batchId: string; quantity: number; name?: string }[];
 };
 export function getTransfers(token: string): Promise<Transfer[]> {
@@ -137,6 +138,10 @@ export function getTransfers(token: string): Promise<Transfer[]> {
 }
 export function createTransfer(token: string, fromSiteId: string, toSiteId: string, itemId: string, quantity: number) {
   return postJson<Transfer>(token, '/api/v1/transfers', { fromSiteId, toSiteId, lines: [{ itemId, quantity }] });
+}
+// Recalled stock from a store to the warehouse (Admin, Warehouse Manager, Pharmacist only)
+export function sendRecalledToWarehouse(token: string, fromSiteId: string, toSiteId: string, batchId: string, quantity: number) {
+  return postJson<Transfer>(token, '/api/v1/transfers', { fromSiteId, toSiteId, recallReturn: true, lines: [{ batchId, quantity }] });
 }
 export function transferStep(token: string, id: string, step: 'dispatch' | 'receive' | 'return') {
   return postJson<Transfer>(token, `/api/v1/transfers/${id}/${step}`, {});

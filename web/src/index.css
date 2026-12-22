@@ -864,3 +864,13 @@ tbody tr:hover td {
   height: 40px;
   box-sizing: border-box;
 }
+
+/* Recalls page: a site's quantity with its Send to warehouse button */
+.recall-site {
+  display: grid;
+  grid-template-columns: 96px auto;
+  align-items: center;
+  justify-items: start;
+  gap: 8px;
+  margin: 2px 0;
+}
