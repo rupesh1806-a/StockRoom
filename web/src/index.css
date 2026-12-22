@@ -868,7 +868,7 @@ tbody tr:hover td {
 /* Recalls page: a site's quantity with its Send to warehouse button */
 .recall-site {
   display: grid;
-  grid-template-columns: 96px auto;
+  grid-template-columns: 150px auto;
   align-items: center;
   justify-items: start;
   gap: 8px;
