@@ -97,7 +97,7 @@ export default function RecallsPage({ token, role, sites, stockVersion, onLogout
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>Recalled</th><th>Medicine</th><th>Batch</th><th>Reason</th><th>Where it is (units)</th><th>Total</th></tr>
+              <tr><th>Recalled</th><th>Medicine</th><th>Batch</th><th>Status</th><th>Reason</th><th>Where it is (units)</th><th>Total</th></tr>
             </thead>
             <tbody>
               {recalls.map((r) => (
@@ -105,11 +105,13 @@ export default function RecallsPage({ token, role, sites, stockVersion, onLogout
                   <td>{date(r.recalledAt)}</td>
                   <td><strong>{r.itemName}</strong></td>
                   <td className="code">{r.batchNumber}</td>
+                  {/* Recalled stock stays blocked wherever it is, the warehouse included */}
+                  <td><span className="status rejected">Blocked at all sites</span></td>
                   <td>{r.reason}</td>
                   <td>
                     {r.atSites.map((s) => (
                       <div key={s.siteId} className="recall-site">
-                        {s.site}: {s.quantity.toLocaleString('en-IN')}
+                        <span>{s.site}: {s.quantity.toLocaleString('en-IN')} <span className="muted small">blocked</span></span>
                         {canRecall(role) && warehouse && s.siteId !== warehouse.id && (
                           <button className="btn btn-small btn-light" onClick={() => sendToWarehouse(r, s.siteId, s.site, s.quantity)}>
                             Send to warehouse
@@ -117,7 +119,7 @@ export default function RecallsPage({ token, role, sites, stockVersion, onLogout
                         )}
                       </div>
                     ))}
-                    {r.inTransit.map((t, i) => <div key={i}>On the van {t.from} → {t.to}: {t.quantity.toLocaleString('en-IN')}</div>)}
+                    {r.inTransit.map((t, i) => <div key={i}>On the van {t.from} → {t.to}: {t.quantity.toLocaleString('en-IN')} <span className="muted small">blocked</span></div>)}
                     {r.total === 0 && <span className="muted">No stock left</span>}
                   </td>
                   <td>{r.total.toLocaleString('en-IN')}</td>
