@@ -23,6 +23,8 @@ const createSchema = z.object({
   fromSiteId: z.string().min(1),
   toSiteId: z.string().min(1),
   lines: z.array(lineSchema).min(1),
+  // Send recalled stock to the warehouse: the only move allowed for a recalled batch
+  recallReturn: z.boolean().optional(),
 });
 
 type TransferWithLines = Prisma.TransferGetPayload<{ include: { lines: true } }>;
@@ -38,6 +40,7 @@ function toView(t: TransferWithLines) {
     dispatchedAt: t.dispatchedAt,
     receivedAt: t.receivedAt,
     returnedAt: t.returnedAt,
+    recallReturn: t.recallReturn,
     lines: t.lines.map((l) => ({ id: l.id, batchId: l.batchId, quantity: l.quantity })),
     inTransit: t.status === 'DISPATCHED' ? total : 0,
   };
@@ -72,6 +75,7 @@ transfersRouter.post('/', async (req, res) => {
     return;
   }
   const { fromSiteId, toSiteId, lines } = parsed.data;
+  const recallReturn = parsed.data.recallReturn === true;
   if (fromSiteId === toSiteId) {
     res.status(400).json({ error: 'From and to site must be different' });
     return;
@@ -86,6 +90,23 @@ transfersRouter.post('/', async (req, res) => {
     return;
   }
 
+  // Recall return: same roles as the recall, only to the warehouse, only recalled batches chosen by hand
+  if (recallReturn) {
+    if (!CAN_RECALL.includes(user.role)) {
+      res.status(403).json({ error: 'Your role cannot send recalled stock to the warehouse' });
+      return;
+    }
+    const to = await prisma.site.findUniqueOrThrow({ where: { id: toSiteId } });
+    if (to.type !== 'WAREHOUSE') {
+      res.status(400).json({ error: 'Recalled stock can be sent only to the warehouse' });
+      return;
+    }
+    if (lines.some((l) => !l.batchId)) {
+      res.status(400).json({ error: 'Choose the recalled batch for each line' });
+      return;
+    }
+  }
+
   // Turn every line into batch lines
   const batchLines: { batchId: string; quantity: number }[] = [];
   for (const line of lines) {
@@ -97,6 +118,14 @@ transfersRouter.post('/', async (req, res) => {
       if (!batch) {
         res.status(404).json({ error: 'Batch not found' });
         return;
+      }
+      if (recallReturn) {
+        if (!batch.recalledAt) {
+          res.status(409).json({ error: `Batch ${batch.batchNumber} is not recalled; use a normal transfer` });
+          return;
+        }
+        batchLines.push({ batchId: batch.id, quantity: line.quantity });
+        continue;
       }
       if (isExpired(batch.expiry)) {
         res.status(409).json({ error: `Batch ${batch.batchNumber} is expired and cannot be transferred` });
@@ -134,7 +163,7 @@ transfersRouter.post('/', async (req, res) => {
   }
 
   const transfer = await prisma.transfer.create({
-    data: { companyId: user.companyId, fromSiteId, toSiteId, lines: { create: batchLines } },
+    data: { companyId: user.companyId, fromSiteId, toSiteId, recallReturn, createdById: user.staffId, lines: { create: batchLines } },
     include: { lines: true },
   });
   res.status(201).json(toView(transfer));
@@ -145,7 +174,14 @@ transfersRouter.get('/', async (_req, res) => {
   const user = res.locals.user as AuthUser;
   const transfers = await prisma.transfer.findMany({
     where: { companyId: user.companyId },
-    include: { lines: true },
+    include: {
+      lines: true,
+      // Who did each step (saved for every transfer from the recall release on)
+      createdBy: { select: { name: true } },
+      dispatchedBy: { select: { name: true } },
+      receivedBy: { select: { name: true } },
+      returnedBy: { select: { name: true } },
+    },
     orderBy: { createdAt: 'desc' },
     take: 50,
   });
@@ -159,6 +195,10 @@ transfersRouter.get('/', async (_req, res) => {
     transfers.map((t) => ({
       ...toView(t),
       createdAt: t.createdAt,
+      createdBy: t.createdBy?.name ?? null,
+      dispatchedBy: t.dispatchedBy?.name ?? null,
+      receivedBy: t.receivedBy?.name ?? null,
+      returnedBy: t.returnedBy?.name ?? null,
       lines: t.lines.map((l) => ({ id: l.id, batchId: l.batchId, quantity: l.quantity, name: nameOf.get(l.batchId) })),
     })),
   );
@@ -183,13 +223,17 @@ transfersRouter.post('/:id/dispatch', async (req, res) => {
     res.status(404).json({ error: 'Transfer not found' });
     return;
   }
+  if (transfer.recallReturn && !CAN_RECALL.includes(user.role)) {
+    res.status(403).json({ error: 'Only Admin, Warehouse Manager or Pharmacist can move recalled stock' });
+    return;
+  }
 
   try {
     await prisma.$transaction(async (tx) => {
       // Status check + change in one step: only a DRAFT can be dispatched
       const changed = await tx.transfer.updateMany({
         where: { id: transfer.id, status: 'DRAFT' },
-        data: { status: 'DISPATCHED', dispatchedAt: new Date() },
+        data: { status: 'DISPATCHED', dispatchedAt: new Date(), dispatchedById: user.staffId },
       });
       if (changed.count === 0) throw new StepError();
 
@@ -197,10 +241,13 @@ transfersRouter.post('/:id/dispatch', async (req, res) => {
       const lineBatches = await tx.batch.findMany({
         where: { id: { in: transfer.lines.map((l) => l.batchId) } },
       });
-      if (lineBatches.some((b) => isExpired(b.expiry))) throw new ExpiredError();
-      // A recalled batch can never leave either
-      const recalled = lineBatches.find((b) => b.recalledAt);
-      if (recalled) throw new RecalledError(recalled.batchNumber, recalled.id);
+      // (A recall return carries only recalled stock to the warehouse, so these checks do not apply to it.)
+      if (!transfer.recallReturn) {
+        if (lineBatches.some((b) => isExpired(b.expiry))) throw new ExpiredError();
+        // A recalled batch can never leave either
+        const recalled = lineBatches.find((b) => b.recalledAt);
+        if (recalled) throw new RecalledError(recalled.batchNumber, recalled.id);
+      }
 
       // How much of each batch we need (a batch can be on more than one line)
       const needed = new Map<string, number>();
@@ -262,21 +309,27 @@ transfersRouter.post('/:id/receive', async (req, res) => {
     res.status(404).json({ error: 'Transfer not found' });
     return;
   }
+  if (transfer.recallReturn && !CAN_RECALL.includes(user.role)) {
+    res.status(403).json({ error: 'Only Admin, Warehouse Manager or Pharmacist can move recalled stock' });
+    return;
+  }
 
   try {
     await prisma.$transaction(async (tx) => {
       // Only a DISPATCHED transfer can be received (never a DRAFT, never twice)
       const changed = await tx.transfer.updateMany({
         where: { id: transfer.id, status: 'DISPATCHED' },
-        data: { status: 'RECEIVED', receivedAt: new Date() },
+        data: { status: 'RECEIVED', receivedAt: new Date(), receivedById: user.staffId },
       });
       if (changed.count === 0) throw new StepError();
 
       // Recall: a batch recalled while on the van is blocked on arrival too.
       // The transfer stays DISPATCHED, so the stock never enters the store.
-      const recalled = await tx.batch.findFirst({
-        where: { id: { in: transfer.lines.map((l) => l.batchId) }, recalledAt: { not: null } },
-      });
+      const recalled = transfer.recallReturn
+        ? null // a recall return is how recalled stock reaches the warehouse
+        : await tx.batch.findFirst({
+            where: { id: { in: transfer.lines.map((l) => l.batchId) }, recalledAt: { not: null } },
+          });
       if (recalled) throw new RecalledError(recalled.batchNumber, recalled.id);
 
       // Ledger: stock enters the destination site
@@ -318,6 +371,10 @@ transfersRouter.post('/:id/return', async (req, res) => {
   const transfer = await findTransfer(req.params.id, user.companyId);
   if (!transfer) {
     res.status(404).json({ error: 'Transfer not found' });
+    return;
+  }
+  if (transfer.recallReturn) {
+    res.status(409).json({ error: 'This transfer is already taking recalled stock to the warehouse' });
     return;
   }
   const recalled = await prisma.batch.count({
